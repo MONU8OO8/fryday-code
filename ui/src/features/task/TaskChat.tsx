@@ -7,10 +7,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
-import { Send } from 'lucide-react';
+import { RotateCw, Send } from 'lucide-react';
 import { coreApi } from '../../hooks/useSse';
 import type { TaskStory } from '../../storyTypes';
 import { ACTORS } from '../../plain';
+import { look } from '../../agents';
 import TeamChat from '../../components/TeamChat';
 import { Avatar, Button, controlClass } from '../../ui';
 
@@ -60,6 +61,19 @@ export default function TaskChat({ story, busy, act }: { story: TaskStory; busy:
         onAnswer={(qid, answer) => void act(() => coreApi.post(`/tasks/${enc}/questions/${encodeURIComponent(qid)}/answer`, { answer }))}
         onDecide={(aid, decision) => void act(() => coreApi.post(`/approvals/${encodeURIComponent(aid)}/resolve`, { decision }), decision === 'approved' ? 'Approved' : 'Declined')}
         onStartTask={(mid) => void act(() => coreApi.post(`/tasks/${enc}/proposals/${mid}/start`, {}), 'Task started')} />
+      {story.stalled && !now && (
+        <div role="status" className="mt-3 flex flex-wrap items-center gap-3 rounded-card border border-danger/30 bg-danger/[0.06] px-3.5 py-2.5 text-sm">
+          <span className="min-w-0 flex-1">
+            {story.stalled.role === 'checks'
+              ? `The checks of round ${story.stalled.round} could not run. Fix what stopped them (the reason is in Rounds & checks), then run them again.`
+              : `The ${look(story.stalled.role).name} stopped before it finished. Its work so far is kept; it can start again from there.`}
+          </span>
+          <Button size="sm" disabled={busy} icon={<RotateCw aria-hidden className="h-3.5 w-3.5" />}
+            onClick={() => void act(() => coreApi.post(`/tasks/${enc}/retry-stage`, {}), story.stalled!.role === 'checks' ? 'Running the checks again' : 'Started again')}>
+            {story.stalled.role === 'checks' ? 'Run the checks again' : `Try the ${look(story.stalled.role).name} again`}
+          </Button>
+        </div>
+      )}
       {askAgain && !now && (
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-card border border-warn/40 bg-warn/10 px-3.5 py-2.5 text-sm">
           <span className="min-w-0 flex-1">{askAgain === 'release' ? 'The change is ready. Ask me again when you want it put on staging.' : 'The staging server is not running this change yet.'}</span>

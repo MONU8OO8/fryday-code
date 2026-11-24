@@ -32,7 +32,7 @@ import { startRun, onRunExit, killRun, CapacityError, type RunExit, type RunHand
 import { sseEmit } from '../api/events.js';
 import { canTransition } from './stateMachine.js';
 import {
-  getTask, setTaskState, setTaskNote, taskMetadata, updateTaskMetadata, taskTokenLimit, taskTokensLeft, taskTokensUsed, type TaskRow,
+  getTask, setTaskState, setTaskNote, taskMetadata, updateTaskMetadata, STALLED_KEY, taskTokenLimit, taskTokensLeft, taskTokensUsed, type TaskRow,
 } from './taskState.js';
 import { ACTOR_NAME, actorOfRole, formatTokens } from './plainWords.js';
 import {
@@ -51,7 +51,7 @@ import { unmetDependencies } from './taskLinks.js';
 import { branchFacts, existsOnRemote, fetchBranches, listCandidates } from './branches.js';
 import { askQuestions, listQuestions, openQuestions } from './questions.js';
 import { addMessage, ownerNotes } from './thread.js';
-import { StoppedError, stoppedChoices, canStop, canSendBack } from './stopped.js';
+import { StoppedError, stoppedChoices, canStop, canSendBack, stalledStage, type StalledStage } from './stopped.js';
 import { stopFollowingTask } from '../deploy/deployFlow.js';
 import { prepareDeployer } from '../deploy/ownerDeploy.js';
 import { documentsText } from './attachments.js';
@@ -96,12 +96,20 @@ const getRun = (runId: string) => getDb().prepare('SELECT * FROM runs WHERE id =
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Hand the task to the owner with a reason; if that is not a legal move from here, fail it. */
-function handToOwner(taskId: string, reason: string): void {
+/**
+ * Hand the task to the owner with a reason; if that is not a legal move from here, fail it.
+ * With `stalled`, the task remembers which stage to start again when the owner asks.
+ */
+function handToOwner(taskId: string, reason: string, stalled?: StalledStage): void {
   const task = getTask(taskId);
   if (!task || task.state === 'failed' || task.state === 'needs_owner') return;
-  setTaskState(taskId, canTransition(task.state, 'needs_owner') ? 'needs_owner' : 'failed', reason);
+  const to = canTransition(task.state, 'needs_owner') ? 'needs_owner' : 'failed';
+  setTaskState(taskId, to, reason);
+  if (to === 'needs_owner' && stalled) updateTaskMetadata(taskId, { [STALLED_KEY]: stalled });
 }
+
+/** How a run that did not complete ended, in plain words. */
+const endedHow = (exit: RunExit) => (exit.state === 'killed' ? 'was stopped' : exit.state === 'timeout' ? 'ran out of time' : 'failed');
 
 /** Move the task to `state` with a note; when it is already there (its stage is tried again), only the note. */
 function enterState(taskId: string, state: TaskRow['state'], note: string): void {
@@ -118,11 +126,14 @@ function failTask(taskId: string, reason: string): void {
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const ownerOf = (ws: WorkspaceRow) => ({ repoId: ws.repo_id, taskId: ws.task_id, ownerRepoPath: ws.repo_path });
 
-/** Run a stage in the background; anything it throws goes to the owner instead of vanishing. */
-function background(taskId: string, what: string, work: () => Promise<void>): void {
+/**
+ * Run a stage in the background; anything it throws goes to the owner instead of vanishing,
+ * with the stage to start again when the owner asks.
+ */
+function background(taskId: string, what: string, work: () => Promise<void>, stalled?: StalledStage): void {
   void work().catch((err) => {
     console.error(`[fryday-core] ${taskId} ${what} failed:`, err);
-    handToOwner(taskId, `${what} failed: ${message(err)}`);
+    handToOwner(taskId, `${what} failed: ${message(err)}`, stalled);
   });
 }
 
@@ -223,11 +234,14 @@ async function startTaskAgent(taskId: string, stage: Stage, opts: RunOptions): P
 
 /** Start an agent, waiting for a free slot rather than failing the task when all are busy. */
 async function startAgent(opts: RunOptions): Promise<RunHandle> {
+  let said = false;
   for (;;) {
     try {
       return startRun(opts);
     } catch (err) {
       if (!(err instanceof CapacityError)) throw err;
+      // Said once, so the owner knows why nothing moves; not every few seconds.
+      if (!said && opts.taskId) { setTaskNote(opts.taskId, `Waiting for a free agent slot (${err.active} of ${err.max} busy)`); said = true; }
       await new Promise((r) => setTimeout(r, SLOT_RETRY_MS));
     }
   }
@@ -344,7 +358,7 @@ export function startTask(taskId: string, repoId: string | null = null, opts: St
     return;
   }
   setTaskState(taskId, 'intake', repo ? `Reading the task and ${repo.name}` : 'Working out which project this is for');
-  background(taskId, 'Reading the task', () => runIntake(taskId));
+  background(taskId, 'Reading the task', () => runIntake(taskId), { role: 'analyst', round: 0 });
 }
 
 // ─── Intake: the Analyst ──────────────────────────────────────────────────────
@@ -404,7 +418,7 @@ async function startBrief(task: TaskRow, intake: Intake): Promise<void> {
     taskId, title: task.title, description: task.description,
     questions: listQuestions(taskId), notes: ownerNotes(taskId), candidates, namedBranch: intake.branch,
     projectMap: projectMap(taskId, repo.id),
-    lessons: lessonsFor(taskId, 'analyst', repo.id, { text: `${task.title}\n${task.description}` }),
+    lessons: await lessonsFor(taskId, 'analyst', repo.id, { text: `${task.title}\n${task.description}` }),
   });
   saveIntake(taskId, { ...intake, stage: 'brief', candidates: candidates.map((c) => c.name) });
   await startTaskAgent(taskId, { role: 'analyst', round: 0 }, {
@@ -438,7 +452,7 @@ function onAnalystExit(exit: RunExit, run: RunRow): void {
   if (exit.state === 'budget') { askToContinue(taskId, { role: 'analyst', round: 0 }, 'agent'); return; }
   if (exit.state !== 'completed') {
     if (retryStage(exit, run, { role: 'analyst', job: intake.stage, round: intake.rounds }, 'intake', () => runIntake(taskId))) return;
-    handToOwner(taskId, `The analyst ${exit.state === 'killed' ? 'was stopped' : 'failed'}${exit.error ? `: ${exit.error}` : ''}`);
+    handToOwner(taskId, `The Understander ${endedHow(exit)}${exit.error ? `: ${exit.error}` : ''}`, { role: 'analyst', round: 0 });
     return;
   }
   if (intake.stage === 'triage') afterTriage(task, intake, run);
@@ -668,7 +682,7 @@ async function startPlannerRun(taskId: string, task: TaskRow, ws: WorkspaceRow, 
       projectMap(taskId, ws.repo_id),
       code,
       past,
-      lessonsFor(taskId, 'planner', ws.repo_id, { text: `${task.title}\n${task.description}`, areas: brief?.areas }),
+      await lessonsFor(taskId, 'planner', ws.repo_id, { text: `${task.title}\n${task.description}`, areas: brief?.areas }),
     ].filter(Boolean).join('\n\n'),
     appendSystemPrompt: withGuidance(PLANNER_PROMPT, getRepo(ws.repo_id), ws),
     jsonSchema: PLAN_SCHEMA,
@@ -685,18 +699,18 @@ function onPlannerExit(exit: RunExit, run: RunRow): void {
   if (exit.state === 'budget') { askToContinue(taskId, { role: 'planner', round: 0 }, 'agent'); return; }
   if (exit.state !== 'completed') {
     if (retryStage(exit, run, { role: 'planner', round: 0 }, 'planning', () => startPlanner(taskId))) return;
-    handToOwner(taskId, `The planner ${exit.state === 'killed' ? 'was stopped' : 'failed'}${exit.error ? `: ${exit.error}` : ''}`);
+    handToOwner(taskId, `The Planner ${endedHow(exit)}${exit.error ? `: ${exit.error}` : ''}`, { role: 'planner', round: 0 });
     return;
   }
   const plan = parsePlan(run.output_json);
   if (!plan) {
-    handToOwner(taskId, 'The planner did not return a usable plan');
+    handToOwner(taskId, 'The Planner did not return a usable plan', { role: 'planner', round: 0 });
     return;
   }
   getDb().prepare('UPDATE tasks SET plan_json = ? WHERE id = ?').run(JSON.stringify(plan), taskId);
   nudgeAboutPageTester(taskId, plan);
   sseEmit({ type: 'plan_ready', taskId });
-  background(taskId, 'Starting the coder', () => startCoder(taskId, 1, null));
+  background(taskId, 'Starting the Builder', () => startCoder(taskId, 1, null), { role: 'coder', round: 1 });
 }
 
 // ─── Coding ───────────────────────────────────────────────────────────────────
@@ -785,7 +799,7 @@ async function startCoder(taskId: string, round: number, feedback: string | null
     const code = await codePackFor(taskId, ws, 'coder', [plan?.summary ?? task.title, plan?.approach ?? task.description, ...(plan?.criteria ?? [])].join('\n'), plan?.files ?? []);
     prompt = [
       `Task ${task.id}: ${task.title}\n\n${task.description}`, plan ? planText(plan) : '', fromTheOwner(taskId), existingWork(ws), projectMap(taskId, ws.repo_id), code,
-      lessonsFor(taskId, 'coder', ws.repo_id, { text: `${task.title}\n${task.description}`, areas: parseBrief(task.brief_json)?.areas, files: plan?.files }),
+      await lessonsFor(taskId, 'coder', ws.repo_id, { text: `${task.title}\n${task.description}`, areas: parseBrief(task.brief_json)?.areas, files: plan?.files }),
     ].filter(Boolean).join('\n\n');
   } else {
     prompt = await roundPacket(task, ws, plan, round, feedback, previous);
@@ -822,10 +836,10 @@ function onCoderExit(exit: RunExit, run: RunRow): void {
   if (exit.state !== 'completed') {
     const round = Math.max(run.round, 1);
     if (retryStage(exit, run, { role: 'coder', round }, 'coding', () => retryCoder(taskId, round, run))) return;
-    handToOwner(taskId, `The coder ${exit.state === 'killed' ? 'was stopped' : 'failed'}${exit.error ? `: ${exit.error}` : ''}`);
+    handToOwner(taskId, `The Builder ${endedHow(exit)}${exit.error ? `: ${exit.error}` : ''}`, { role: 'coder', round });
     return;
   }
-  background(taskId, 'Review', () => reviewRound(taskId, Math.max(run.round, 1)));
+  background(taskId, 'Review', () => reviewRound(taskId, Math.max(run.round, 1)), { role: 'checks', round: Math.max(run.round, 1) });
 }
 
 /**
@@ -899,7 +913,8 @@ export async function reviewRound(taskId: string, round: number): Promise<void> 
     removeCheckout(ws.repo_path, checkout);
     saveOutcome(taskId, round, 'escalated', null);
     sseEmit({ type: 'round_updated', taskId, round });
-    handToOwner(taskId, `The ${broken.map((c) => c.name).join(', ')} check could not be run. Nothing was judged; see the round for the reason.`);
+    const why = broken[0]?.output.trim().split('\n').find(Boolean)?.slice(0, 200);
+    handToOwner(taskId, `The ${broken.map((c) => c.name).join(', ')} check could not be run${why ? ` (${why})` : ''}. Nothing was judged. Fix what stopped it, then run the checks again.`, { role: 'checks', round });
     return;
   }
   if (gateBlocks(checks, flags)) {
@@ -925,7 +940,7 @@ export async function reviewRound(taskId: string, round: number): Promise<void> 
     // later round gets it too, so both judge from the same facts. Earlier check results are not
     // passed on: the checks above are run again on this commit and are the only ones that count.
     earlier: getRounds(taskId).filter((r) => r.round < round && r.feedback && r.verify?.status === 'failed').slice(-2).map((r) => ({ round: r.round, feedback: r.feedback! })),
-    lessons: lessonsFor(taskId, 'tester', ws.repo_id, { text: `${task.title}\n${task.description}`, areas: parseBrief(task.brief_json)?.areas, files: planOf(task)?.files }),
+    lessons: await lessonsFor(taskId, 'tester', ws.repo_id, { text: `${task.title}\n${task.description}`, areas: parseBrief(task.brief_json)?.areas, files: planOf(task)?.files }),
     lastReview,
   });
   if (taskTokensLeft(taskId) <= 0) {
@@ -1108,6 +1123,36 @@ function sendBack(taskId: string, round: number, feedback: string, summary: stri
 export { StoppedError, stoppedChoices, canStop, canSendBack, type StoppedChoices } from './stopped.js';
 
 /** One more Builder round on a stopped task. The Builder and Checker read what the owner wrote. */
+const STALLED_PROMPT =
+  'Your last attempt at this round stopped before it finished. Whatever you committed is in the workspace. Check where the work stands, finish the round, then give your report.';
+
+/**
+ * The owner starts the stage that stalled again, as it is: the Understander, the Planner, the
+ * Builder's round, or the checks of a round (after fixing what stopped them). Local work only:
+ * nothing is pushed or deployed by this.
+ */
+export async function retryStalledStage(taskId: string): Promise<StalledStage> {
+  const s = stalledStage(taskId);
+  if (!s) throw new StoppedError(409, `${taskId} has no stopped stage to start again`);
+  addMessage(taskId, 'fryday', 'event', s.role === 'checks' ? `You asked to run the checks of round ${s.round} again.` : `You asked the ${ACTOR_NAME[actorOfRole(s.role)]} to try again.`);
+  if (s.role === 'analyst') {
+    setTaskState(taskId, 'intake', 'Trying the Understander again');
+    background(taskId, 'Reading the task', () => runIntake(taskId), s);
+  } else if (s.role === 'planner') {
+    background(taskId, 'Planning', () => startPlanner(taskId), s);
+  } else if (s.role === 'coder') {
+    setTaskState(taskId, 'coding', `Round ${s.round}: trying again`);
+    background(taskId, 'Starting the Builder', () => startCoder(taskId, s.round, s.round === 1 && !hasCoderRun(taskId) ? null : STALLED_PROMPT), s);
+  } else {
+    setTaskState(taskId, 'testing', `Round ${s.round}: running the checks again`);
+    background(taskId, 'Review', () => reviewRound(taskId, s.round), s);
+  }
+  return s;
+}
+
+const hasCoderRun = (taskId: string) =>
+  (getDb().prepare(`SELECT COUNT(*) AS n FROM runs WHERE task_id = ? AND role = 'coder'`).get(taskId) as { n: number }).n > 0;
+
 export async function tryAgainAfterStop(taskId: string): Promise<void> {
   if (!stoppedChoices(taskId).tryAgain) throw new StoppedError(409, `${taskId} is not waiting for you to try again`);
   const last = getRounds(taskId).at(-1)!;
@@ -1265,9 +1310,14 @@ export function recoverInterruptedTasks(): void {
     if (running.n > 0) continue;
     if (t.state === 'testing' && activeWorkspace(t.id)) {
       const round = last && last.outcome === null ? last.round : (last?.round ?? 0) + 1;
-      background(t.id, 'Review', () => reviewRound(t.id, Math.max(round, 1)));
+      background(t.id, 'Review', () => reviewRound(t.id, Math.max(round, 1)), { role: 'checks', round: Math.max(round, 1) });
     } else {
-      handToOwner(t.id, `Fryday restarted while this task was in "${t.state}" and could not continue it`);
+      const coderRound = (getDb().prepare(`SELECT MAX(round) AS r FROM runs WHERE task_id = ? AND role = 'coder'`).get(t.id) as { r: number | null }).r ?? 1;
+      const stalled: StalledStage | undefined = t.state === 'intake' ? { role: 'analyst', round: 0 }
+        : t.state === 'planning' || t.state === 'workspace' ? { role: 'planner', round: 0 }
+        : t.state === 'coding' ? { role: 'coder', round: Math.max(coderRound, 1) }
+        : undefined;
+      handToOwner(t.id, `FryDay restarted while this task was in "${t.state}" and could not continue it`, activeWorkspace(t.id) || t.state === 'intake' ? stalled : undefined);
     }
   }
 }

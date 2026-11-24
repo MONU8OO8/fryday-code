@@ -56,7 +56,7 @@ export function boardFacts(task: TaskRow): BoardFacts {
   };
 }
 
-const FOUND_BY: Record<string, string> = { check: 'Automatic checks', api_tester: 'App tester', ui_tester: 'Page tester' };
+const FOUND_BY: Record<string, string> = { check: 'Automatic checks', api_tester: 'App tester', ui_tester: 'Page tester', sweep: 'Screen-size check' };
 
 function bugFacts(task: TaskRow): BoardFacts['bug'] {
   if (task.origin !== 'bug') return null;

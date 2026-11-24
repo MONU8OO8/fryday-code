@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 
 // The sandbox runs on macOS and on Linux; the pipeline around verification is tested on both.
 const skip = !['darwin', 'linux'].includes(process.platform);
-// Starting the service under test and the API and UI testers is macOS only: on Linux the sandbox gives
+// Starting the service under test and the API and Page testers is macOS only: on Linux the sandbox gives
 // the service a network of its own that core cannot reach, so the task goes to the owner instead (by
 // design, serviceUnreachableReason in src/verify/service.ts; tested below on Linux).
 const skipService = process.platform !== 'darwin';
@@ -101,7 +101,9 @@ const roles = () => calls().map((c) => c.role);
 
 let seq = 0;
 function addTask(title: string): string {
-  const id = `T-${++seq}`;
+  // Core may have filed a bug card of its own meanwhile (bugs.ts), so count from the database.
+  seq = (getDb().prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM tasks').get() as { n: number }).n + 1;
+  const id = `T-${seq}`;
   getDb().prepare(`INSERT INTO tasks (id, seq, title, description, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', 0, 0)`).run(id, seq, title, `${title} — details`);
   return id;
 }
@@ -183,7 +185,7 @@ test('a change that passes review is started and used before the owner is asked'
   assert.equal(round.verify?.service?.command, 'node server.js');
   assert.equal(round.verify?.service?.listen, 'loopback');
   assert.deepEqual(round.verify?.testers.map((t) => [t.kind, t.calls, t.passed]), [['api', 4, true]]);
-  assert.match(note(id), /Passed checks and review in 1 round, and verified running \(API tester: 4 requests\)/);
+  assert.match(note(id), /Passed checks and review in 1 round, and verified running \(App tester: 4 requests\)/);
   await assertCleanedUp(id, round.verify?.service?.port);
 });
 
@@ -200,13 +202,13 @@ test('what a tester finds goes back to the coder with the evidence, and is check
   assert.deepEqual(all[7]!.fetched, { status: 200, body: '{"total":900}' }, 'round 2 really has the fix');
   const feedback = all[5]!.prompt;
   assert.match(feedback, /failed when the service was started and used/);
-  assert.match(feedback, /What the API tester found/);
+  assert.match(feedback, /What the App tester found/);
   assert.match(feedback, /GET \/price\?qty=10 → 200 \{"total":1000\}, expected 900/);
   assert.match(all[7]!.verifyBrief!, /Found in an earlier round[\s\S]*expected 900/, 'the next tester is told what to check first');
   // The reviewer of round 2 is given the same facts the coder got, so it does not second-guess a fix that rests on them.
   assert.equal(all[6]!.role, 'tester');
   assert.match(all[6]!.files!.brief, /What testers saw in earlier rounds[\s\S]*not about the commit you are reviewing[\s\S]*GET \/price\?qty=10 → 200 \{"total":1000\}, expected 900/);
-  assert.doesNotMatch(all[6]!.files!.brief, /^## What the API tester found/m, 'quoted feedback cannot look like a section of the brief');
+  assert.doesNotMatch(all[6]!.files!.brief, /^## What the App tester found/m, 'quoted feedback cannot look like a section of the brief');
   assert.doesNotMatch(all[3]!.files!.brief, /What testers saw in earlier rounds/, 'nothing of the kind in round 1');
   await assertCleanedUp(id, getRounds(id)[1]!.verify?.service?.port);
 });
@@ -226,7 +228,7 @@ test('a tester whose run failed because the AI service was busy tries once more 
   script({ api_tester: [{ report: reportPass }], overloaded: { api_tester: 2 } });
   const second = await run('Bulk discount, service stays busy');
   assert.equal(second.state, 'needs_owner');
-  assert.match(note(second.id), /^The API tester failed: API Error: 529.*Nothing was judged\.$/s);
+  assert.match(note(second.id), /^The App tester failed: API Error: 529.*Nothing was judged\.$/s);
   assert.equal(getRounds(second.id)[0]!.verify?.status, 'error');
 });
 
@@ -286,7 +288,7 @@ test('a run profile that does not work even without the change is the owner\'s t
   }
 });
 
-test('the API tester and then the UI tester use the same running service; screenshots are kept', { skip: skipService || !findChrome() }, async () => {
+test('the App tester and then the Page tester use the same running service; screenshots are kept', { skip: skipService || !findChrome() }, async () => {
   profile({ ui: true, uiPath: '/cart' });
   try {
     script({
@@ -300,7 +302,7 @@ test('the API tester and then the UI tester use the same running service; screen
     assert.deepEqual(ui.mcpServers, ['fryday_browser', 'fryday_service']);
     assert.deepEqual(ui.fetched, { status: 200, body: 'shop' }, 'the service was still up for the second tester');
     assert.match(ui.verifyBrief!, /running at http:\/\/127\.0\.0\.1:\d+\/cart/);
-    assert.match(ui.verifyBrief!, /The API tester used this same running service before you/);
+    assert.match(ui.verifyBrief!, /The App tester used this same running service before you/);
     const v = getRounds(id)[0]!.verify!;
     assert.deepEqual(v.testers.map((t) => [t.kind, t.calls, t.passed]), [['api', 3, true], ['ui', 6, true]]);
     assert.deepEqual(v.evidence, ['page-cart.png']);
@@ -310,22 +312,22 @@ test('the API tester and then the UI tester use the same running service; screen
     for (const name of Object.values(v.sweep!.pages[0]!.shots)) assert.ok(fs.existsSync(path.join(evidenceDir(id, 1), name!)), `${name} kept`);
     assert.deepEqual(Object.keys(v.sweep!.pages[0]!.shots), ['phone', 'tablet', 'desktop']);
     assert.ok(fs.existsSync(path.join(evidenceDir(id, 1), 'page-cart.png')), 'kept after the checkout is gone');
-    assert.match(note(id), /API tester: 3 requests; UI tester: 6 browser steps/);
+    assert.match(note(id), /App tester: 3 requests; Page tester: 6 browser steps/);
     await assertCleanedUp(id, v.service?.port);
 
-    // If the UI tester is the one that fails, the round goes back all the same.
+    // If the Page tester is the one that fails, the round goes back all the same.
     script({ api_tester: [{ report: reportPass }], ui_tester: [{ report: reportFail, shot: 'broken.png' }, { report: reportPass }] });
-    const second = await run('UI tester finds it');
+    const second = await run('Page tester finds it');
     assert.equal(second.state, 'awaiting_approval');
     assert.deepEqual(getRounds(second.id).map((r) => r.verify?.status), ['failed', 'passed']);
     assert.deepEqual(getRounds(second.id)[0]!.verify?.evidence, ['broken.png'], 'the picture of the problem is kept too');
-    assert.match(calls().find((c) => c.role === 'coder' && c.call === 2)!.prompt, /What the UI tester found/);
+    assert.match(calls().find((c) => c.role === 'coder' && c.call === 2)!.prompt, /What the Page tester found/);
   } finally {
     profile();
   }
 });
 
-test('a granted data connection reaches the API tester, and only on the project it was granted to', { skip: skipService }, async () => {
+test('a granted data connection reaches the App tester, and only on the project it was granted to', { skip: skipService }, async () => {
   const dbFile = path.join(tmp, 'stage.sqlite');
   fs.writeFileSync(process.env.FRYDAY_CLAUDE_SETTINGS!, JSON.stringify({
     mcpServers: { 'shop-stg-db': { command: process.execPath, args: [path.join(__dirname, 'fixtures', 'sqlite-mcp.mjs'), dbFile] } },
@@ -396,7 +398,7 @@ test('on Linux a project with a run profile is not tried out running: the owner 
   script({});
   const { id, state } = await run('Change on Linux');
   assert.equal(state, 'needs_owner');
-  assert.match(note(id), /the API and UI testers are not available on Linux yet\. Nothing was verified running/);
+  assert.match(note(id), /the API and Page testers are not available on Linux yet\. Nothing was verified running/);
   assert.deepEqual(roles(), ['analyst', 'planner', 'coder', 'tester'], 'no tester was started');
   assert.equal(getRounds(id)[0]!.verify?.status, 'error');
   assert.notEqual(getRounds(id)[0]!.outcome, 'passed');

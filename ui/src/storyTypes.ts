@@ -68,6 +68,8 @@ export interface TaskStory {
   canStop?: boolean;
   /** POST /api/tasks/:id/send-back { note } is available: the work can go back to the Builder. */
   canSendBack?: boolean;
+  /** A stage that stopped before it finished: POST /api/tasks/:id/retry-stage starts it again. */
+  stalled?: { role: 'analyst' | 'planner' | 'coder' | 'checks'; round: number } | null;
 }
 
 export interface OverviewItem {

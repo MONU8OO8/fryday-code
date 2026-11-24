@@ -432,7 +432,7 @@ async function main(): Promise<void> {
     (api1?.report?.criteria ?? []).filter((c: any) => c.result === 'not_met').map((c: any) => c.evidence).join(' | '));
   check('it caught the wrong price, and checked it against the staging data', /594/.test(said1) && /549/.test(said1) && dataCalls >= 1, said1.match(/[^.|"]*549[^.|"]*/)?.[0] ?? '');
   const fb1 = feedbackFor(one.runs, 2);
-  check('the coder was sent what happened, not an opinion', /failed when the service was started and used/.test(fb1) && /What the API tester found/.test(fb1) && /549/.test(fb1), fb1.slice(0, 200));
+  check('the coder was sent what happened, not an opinion', /failed when the service was started and used/.test(fb1) && /What the App tester found/.test(fb1) && /549/.test(fb1), fb1.slice(0, 200));
 
   const stagingAfter = new Database(stagingDb, { readonly: true }).prepare('SELECT id, name, price FROM plans ORDER BY id').all();
   check('the staging data is exactly as it was', JSON.stringify(stagingAfter) === '[{"id":1,"name":"Free","price":0},{"id":2,"name":"Pro","price":549},{"id":3,"name":"Team","price":1499}]', JSON.stringify(stagingAfter));
@@ -481,7 +481,7 @@ async function main(): Promise<void> {
   }
   check('its screenshots are kept for the owner', shots.length >= 1 && /^200 image\/png \d{4,} bytes$/.test(shotType), `${shots.length} file(s); ${shotType}`);
   const fb2 = feedbackFor(two.runs, 2);
-  check('the coder was sent what the tester saw', /What the UI tester found/.test(fb2) && /add to cart/i.test(fb2), fb2.slice(0, 200));
+  check('the coder was sent what the tester saw', /What the Page tester found/.test(fb2) && /add to cart/i.test(fb2), fb2.slice(0, 200));
   const last2 = r2.at(-1);
   const uiLast = last2?.verify?.testers?.find((t: any) => t.kind === 'ui');
   check('with the tester\'s report, real agents fixed it and it now passes in the browser', two.state === 'awaiting_approval' && last2?.outcome === 'passed' && last2?.verify?.status === 'passed' && r2.length >= 2 && (uiLast?.calls ?? 0) >= 3,

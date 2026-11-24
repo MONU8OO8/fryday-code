@@ -12,7 +12,7 @@ import { sweepBlocking, sweepFeedback, type SweepResult } from './sweep.js';
 
 export type TesterKind = 'api' | 'ui';
 export const TESTER_ROLE = { api: 'api_tester', ui: 'ui_tester' } as const;
-export const TESTER_NAME = { api: 'API tester', ui: 'UI tester' } as const;
+export const TESTER_NAME = { api: 'App tester', ui: 'Page tester' } as const;
 
 export interface VerifyReport {
   verdict: 'pass' | 'fail';
@@ -217,6 +217,8 @@ export interface VerifyBrief {
   /** What the other tester did before this one, if anything. */
   before: string | null;
   ownerNotes: string;
+  /** Lessons from earlier tasks the owner approved, for testing this project (learning/inject.ts). */
+  lessons?: string;
 }
 
 /** Write a tester's brief into its checkout. */
@@ -251,6 +253,7 @@ export function writeVerifyBrief(checkoutPath: string, brief: VerifyBrief): void
     `# Verification brief for the ${TESTER_NAME[brief.kind]} — ${brief.taskId}, round ${brief.round}`,
     `## Task\n\n**${brief.title}**\n\n${brief.description}`,
     brief.ownerNotes,
+    brief.lessons ?? '',
     brief.plan ? `## Planned approach\n\n${brief.plan.summary}` : '',
     `## Acceptance criteria\n\n${criteria}`,
     brief.plan?.testPlan.length ? `## Test plan from the planner\n\n${list(brief.plan.testPlan)}` : '',

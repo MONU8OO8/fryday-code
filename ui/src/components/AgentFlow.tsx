@@ -21,6 +21,8 @@ export interface FlowNode {
   runs: number;
   liveRunId: string | null;
   usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+  /** Its latest run's model and engine, and why it stopped when it did not complete. Absent from an older core. */
+  last?: { model: string | null; engine: string; error: string | null } | null;
 }
 export interface FlowEdge {
   from: FlowNodeId;

@@ -42,6 +42,8 @@ export interface FlowNode {
   /** Its run that is going now, if any. */
   liveRunId: string | null;
   usage: RunUsageSummary;
+  /** Its latest run: which model and engine ran it, and why it stopped when it did not complete. */
+  last: { model: string | null; engine: string; error: string | null } | null;
 }
 
 export interface FlowEdge {
@@ -65,13 +67,13 @@ export interface TaskFlow {
 export const FLOW_ORDER: FlowNodeId[] = ['analyst', 'planner', 'coder', 'checks', 'reviewer', 'api_tester', 'ui_tester', 'owner', 'release', 'deploy'];
 
 const LABELS: Record<FlowNodeId, { label: string; kind: FlowNode['kind'] }> = {
-  analyst: { label: 'Analyst', kind: 'agent' },
+  analyst: { label: 'Understander', kind: 'agent' },
   planner: { label: 'Planner', kind: 'agent' },
-  coder: { label: 'Coder', kind: 'agent' },
+  coder: { label: 'Builder', kind: 'agent' },
   checks: { label: 'Checks', kind: 'core' },
-  reviewer: { label: 'Reviewer', kind: 'agent' },
-  api_tester: { label: 'API tester', kind: 'agent' },
-  ui_tester: { label: 'UI tester', kind: 'agent' },
+  reviewer: { label: 'Checker', kind: 'agent' },
+  api_tester: { label: 'App tester', kind: 'agent' },
+  ui_tester: { label: 'Page tester', kind: 'agent' },
   owner: { label: 'You', kind: 'owner' },
   release: { label: 'Release', kind: 'core' },
   deploy: { label: 'Deploy', kind: 'core' },
@@ -90,6 +92,9 @@ export interface FlowRun {
   started_at: number;
   ended_at: number | null;
   tools_json: string | null;
+  model?: string | null;
+  engine?: string;
+  error_msg?: string | null;
 }
 
 export interface FlowInput {
@@ -279,7 +284,8 @@ export function buildFlow(input: FlowInput): TaskFlow {
     if (id === currentNode && !['deployed', 'failed'].includes(s)) {
       state = id === 'owner' ? 'waiting' : 'active';
     }
-    return { id, ...LABELS[id], state, detail, runs: mine.length, liveRunId: liveRun?.id ?? null, usage };
+    const last = lastRun ? { model: lastRun.model ?? null, engine: lastRun.engine ?? 'claude', error: lastRun.state === 'completed' ? null : lastRun.error_msg ?? null } : null;
+    return { id, ...LABELS[id], state, detail, runs: mine.length, liveRunId: liveRun?.id ?? null, usage, last };
   });
 
   return {
@@ -296,7 +302,7 @@ export function taskFlow(taskId: string): TaskFlow | null {
   const task = getTask(taskId);
   if (!task) return null;
   const db = getDb();
-  const runs = db.prepare('SELECT id, role, round, state, started_at, ended_at, tools_json FROM runs WHERE task_id = ?').all(taskId) as FlowRun[];
+  const runs = db.prepare('SELECT id, role, round, state, started_at, ended_at, tools_json, model, engine, error_msg FROM runs WHERE task_id = ?').all(taskId) as FlowRun[];
   const created = new Map((db.prepare('SELECT round, created_at FROM task_rounds WHERE task_id = ?').all(taskId) as Array<{ round: number; created_at: number }>).map((r) => [r.round, r.created_at]));
   const rounds = getRounds(taskId).map((r) => ({ ...r, createdAt: created.get(r.round) ?? 0 }));
   const questions = (db.prepare('SELECT asked_at, answered_at FROM task_questions WHERE task_id = ?').all(taskId) as Array<{ asked_at: number; answered_at: number | null }>)

@@ -5,7 +5,7 @@
 
 import fs from 'fs';
 import { getDb } from '../db/db.js';
-import { getTask } from './taskState.js';
+import { getTask, taskMetadata, STALLED_KEY } from './taskState.js';
 import { activeWorkspace } from './workspaces.js';
 import { getRounds } from './rounds.js';
 import { gateBlocks, verdictPasses } from './review.js';
@@ -37,6 +37,31 @@ export function stoppedChoices(taskId: string): StoppedChoices {
   const why = last.verdict && !verdictPasses(last.verdict) ? last.verdict.summary
     : last.verify?.testers.find((t) => !t.passed)?.report?.summary ?? null;
   return { tryAgain: true, accept: !gateBlocks(last.checks, last.flags), why };
+}
+
+// ─── A stage that stalled ─────────────────────────────────────────────────────
+
+/**
+ * A stage that stopped before it finished, which the owner can start again as it is: an agent
+ * that failed or ran out of time, a stage that could not start, or checks that could not run
+ * (a missing dependency the owner has since fixed). pipeline.ts records it (handToOwner) and
+ * starts it again (retryStalledStage).
+ */
+export interface StalledStage { role: 'analyst' | 'planner' | 'coder' | 'checks'; round: number }
+
+/** The stage the owner can start again: the task waits for them, nothing is pending, and the stage's ground is still there. */
+export function stalledStage(taskId: string): StalledStage | null {
+  const task = getTask(taskId);
+  if (!task || task.state !== 'needs_owner') return null;
+  const s = taskMetadata(task)[STALLED_KEY] as StalledStage | undefined;
+  if (!s || !['analyst', 'planner', 'coder', 'checks'].includes(s.role)) return null;
+  const pending = getDb().prepare(`SELECT COUNT(*) AS n FROM approvals WHERE task_id = ? AND state = 'pending'`).get(taskId) as { n: number };
+  if (pending.n > 0) return null;
+  if (s.role !== 'analyst') {
+    const ws = activeWorkspace(taskId);
+    if (!ws || !fs.existsSync(ws.worktree_path)) return null;
+  }
+  return s;
 }
 
 // ─── Stopping a task, and sending finished work back ──────────────────────────

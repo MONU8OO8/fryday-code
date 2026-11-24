@@ -20,7 +20,7 @@ import { getTask, taskMetadata, type Priority, type TaskRow } from './taskState.
 import { listMessages } from './thread.js';
 import { getWorkspaces } from './workspaces.js';
 import { loadJenkinsCredentials } from '../deploy/config.js';
-import { stoppedChoices, canStop, canSendBack, type StoppedChoices } from './stopped.js';
+import { stoppedChoices, canStop, canSendBack, stalledStage, type StalledStage, type StoppedChoices } from './stopped.js';
 import { parseProposal, startedProposals } from './lead.js';
 import type { QuestionOption } from './questions.js';
 import type { Round } from './rounds.js';
@@ -492,6 +492,8 @@ export interface TaskStory {
   canSendBack: boolean;
   /** Priority, dependencies, sub-tasks and the agent at work (PATCH /api/tasks/:id/board, /dependencies). */
   board: BoardFacts;
+  /** A stage that stopped before it finished: POST /api/tasks/:id/retry-stage starts it again. */
+  stalled: StalledStage | null;
 }
 
 export type AskAgain = 'release' | 'deploy' | null;
@@ -662,6 +664,7 @@ export function taskStory(taskId: string): TaskStory | null {
     discarded,
     canStop: canStop(taskId),
     canSendBack: sendBack,
+    stalled: stalledStage(taskId),
     board: boardFacts(task),
     askAgain: askAgainOf({
       state: task.state, approvals, hasStaging: has.hasStaging, hasDeployer: has.hasDeployer,

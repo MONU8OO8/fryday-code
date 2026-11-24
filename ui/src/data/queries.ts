@@ -61,8 +61,14 @@ export function useTask<T = Record<string, unknown>>(id: string | undefined) {
   return useQuery({ queryKey: keys.task(id ?? ''), enabled: !!id, queryFn: () => coreApi.get(`/tasks/${enc(id!)}`) as Promise<T> });
 }
 
+/** Code core found by search and put into an agent's prompt (instead of the agent reading files for it). */
+export interface ContextPack { role: string; tokens: number; at: number }
+
 export function useRuns(id: string | undefined) {
-  return useQuery({ queryKey: keys.runs(id ?? ''), enabled: !!id, queryFn: async () => ((await coreApi.get(`/tasks/${enc(id!)}/runs`)) as { runs: TaskRun[] }).runs });
+  return useQuery({
+    queryKey: keys.runs(id ?? ''), enabled: !!id,
+    queryFn: async () => { const d = (await coreApi.get(`/tasks/${enc(id!)}/runs`)) as { runs: TaskRun[]; packs?: ContextPack[] }; return { runs: d.runs, packs: d.packs ?? [] }; },
+  });
 }
 
 export function useEvidence(id: string | undefined) {

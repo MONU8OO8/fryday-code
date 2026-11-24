@@ -41,6 +41,9 @@ export function getTask(taskId: string): TaskRow | undefined {
 export const PENDING_RETRY_KEY = 'pendingRetry';
 
 /** Move a task to `to`. `note` is a one-line explanation shown to the owner. */
+/** Metadata key of the stage that stopped and can be tried again (pipeline.ts retryStalledStage). */
+export const STALLED_KEY = 'stalled';
+
 export function setTaskState(taskId: string, to: TaskState, note?: string): TaskRow {
   const task = getTask(taskId);
   if (!task) throw new Error(`Unknown task ${taskId}`);
@@ -48,6 +51,7 @@ export function setTaskState(taskId: string, to: TaskState, note?: string): Task
 
   const metadata: Record<string, unknown> = { ...parseJson(task.metadata_json), ...(note !== undefined ? { note } : {}) };
   delete metadata[PENDING_RETRY_KEY]; // a retry scheduled before this change must not start
+  if (to !== 'needs_owner') delete metadata[STALLED_KEY]; // a stage that stalled lives only while the owner decides
   getDb()
     .prepare('UPDATE tasks SET state = ?, metadata_json = ?, updated_at = ? WHERE id = ?')
     .run(to, JSON.stringify(metadata), nowMs(), taskId);

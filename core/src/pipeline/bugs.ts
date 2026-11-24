@@ -28,9 +28,10 @@ import { createTask, getTask, taskMetadata, setTaskNote, type TaskRow } from './
 import { addDependency } from './taskLinks.js';
 import { addMessage } from './thread.js';
 import type { CheckResult } from './checks.js';
+import type { SweepIssue, SweepResult } from '../verify/sweep.js';
 import { sseEmit } from '../api/events.js';
 
-export type BugSource = 'check' | 'api_tester' | 'ui_tester';
+export type BugSource = 'check' | 'api_tester' | 'ui_tester' | 'sweep';
 
 export interface BugReport {
   projectId: string;
@@ -57,7 +58,7 @@ export interface BugMeta extends Omit<BugReport, 'projectId'> {
 
 export type FileResult = { filed: true; taskId: string } | { filed: false; why: string };
 
-const SOURCE_NAME: Record<BugSource, string> = { check: 'the automatic checks', api_tester: 'the App tester', ui_tester: 'the Page tester' };
+const SOURCE_NAME: Record<BugSource, string> = { check: 'the automatic checks', api_tester: 'the App tester', ui_tester: 'the Page tester', sweep: 'the screen-size check' };
 const PER_TASK = 3;
 const clip = (text: string, max: number) => {
   const flat = redactSecrets(text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')).trim();
@@ -170,4 +171,49 @@ export function markReproduced(taskId: string, result: 'yes' | 'no', note: strin
   getDb().prepare('UPDATE tasks SET metadata_json = ? WHERE id = ?').run(JSON.stringify({ ...meta, bug: { ...bug, reproduced: result } }), taskId);
   setTaskNote(taskId, note);
   sseEmit({ type: 'bugs_updated', taskId });
+}
+
+const SWEEP_TITLE: Record<SweepIssue['kind'], string> = {
+  overflow: 'is wider than the screen', cut_off: 'has content cut off at the edge', small_target: 'has buttons or links too small to tap',
+  small_text: 'has text under 12 px', no_viewport: 'is not set up for phones (no viewport tag)', console_error: 'logs errors in the browser',
+  failed_request: 'has requests that fail', load_failed: 'did not load',
+};
+
+/**
+ * Whether a change may have touched a page: a part of its address (cart in /cart/items) appears
+ * in a changed file's path. The start page, and a page with no such part, count as touched: core
+ * cannot tell, so it does not file a bug for them.
+ */
+export function pageTouched(pagePath: string, changedFiles: string[]): boolean {
+  const parts = pagePath.split(/[/?#&=]/).map((p) => p.toLowerCase()).filter((p) => p.length >= 3 && !/^\d+$/.test(p));
+  if (parts.length === 0) return true;
+  const files = changedFiles.map((f) => f.toLowerCase());
+  return parts.some((p) => files.some((f) => f.includes(p)));
+}
+
+/**
+ * What the screen-size check saw on pages the change did not touch: one bug per page and kind
+ * of problem, within the caps. Problems that send the work back (a page wider than a phone) are
+ * the Builder's; a page that did not load may be the moment, not the page; neither is filed.
+ */
+export function bugsFromSweep(taskId: string, projectId: string, round: number, runId: string, sweep: SweepResult | undefined, changedFiles: string[]): FileResult[] {
+  if (!sweep?.pages.length || getTask(taskId)?.origin === 'bug') return [];
+  const out: FileResult[] = [];
+  for (const page of sweep.pages) {
+    if (pageTouched(page.path, changedFiles)) continue;
+    const kinds = new Map<SweepIssue['kind'], SweepIssue[]>();
+    for (const i of page.issues) if (i.severity === 'minor' && i.kind !== 'load_failed') kinds.set(i.kind, [...(kinds.get(i.kind) ?? []), i]);
+    for (const [kind, issues] of kinds) {
+      if (out.filter((r) => r.filed).length >= PER_TASK) return out;
+      out.push(fileBug({
+        projectId, source: 'sweep', severity: 'minor', foundIn: { taskId, round, runId },
+        title: `${page.path} ${SWEEP_TITLE[kind]}`,
+        summary: `While trying ${taskId}, FryDay opened ${page.path} at phone, tablet and desktop size. ${issues.map((i) => `On a ${i.device}: ${i.detail}`).join(' ')}`,
+        steps: [`Open ${page.path} on a ${issues[0]!.device} size screen`, 'Look for what is described above'],
+        evidence: issues.map((i) => `${i.device}: ${i.detail}`).join('\n'),
+        signature: `sweep:${page.path}:${kind}`,
+      }));
+    }
+  }
+  return out;
 }

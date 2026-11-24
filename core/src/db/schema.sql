@@ -411,3 +411,15 @@ INSERT OR IGNORE INTO schema_version VALUES (12);
 INSERT OR IGNORE INTO schema_version VALUES (13);
 INSERT OR IGNORE INTO schema_version VALUES (14);
 INSERT OR IGNORE INTO schema_version VALUES (15);
+
+-- ─── Code given by search ─────────────────────────────────────────────────────
+-- Each "Relevant code" section core put into an agent's prompt (knowledge/index/forTask.ts):
+-- how big it was, so the owner sees what retrieval handed over instead of the agent reading files.
+CREATE TABLE IF NOT EXISTS context_packs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id     TEXT NOT NULL REFERENCES tasks(id),
+  role        TEXT NOT NULL,             -- planner | coder | coder_round | tester
+  tokens      INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS context_packs_task ON context_packs(task_id);

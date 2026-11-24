@@ -20,6 +20,7 @@ import { reconcileRunsOnStartup } from './runner/supervisor.js';
 import { registerPipeline, recoverInterruptedTasks } from './pipeline/pipeline.js';
 import { registerLead } from './pipeline/lead.js';
 import { reconcileReleasesOnStartup } from './pipeline/releaseFlow.js';
+import { reconcileBranchPushesOnStartup } from './pipeline/pushFlow.js';
 import { registerDeploy, reconcileDeploysOnStartup } from './deploy/deployFlow.js';
 import { sseHandler } from './api/events.js';
 import { tasksRouter } from './api/tasks.js';
@@ -68,7 +69,10 @@ reconcileDeploysOnStartup();
 startHealthSampler();
 startScheduler(admission); // after recovery, so a recovered task is not started twice
 startInbound();
-void reconcileReleasesOnStartup().catch((err) => console.error('[fryday-core] could not reconcile releases:', err));
+// Merges first, then branch pushes: what is still "releasing" after the first was a push.
+void reconcileReleasesOnStartup()
+  .then(() => reconcileBranchPushesOnStartup())
+  .catch((err) => console.error('[fryday-core] could not reconcile releases:', err));
 
 const app = express();
 /** The installed version, from core/package.json (always in the npm package). */

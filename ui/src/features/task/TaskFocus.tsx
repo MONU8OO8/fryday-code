@@ -6,7 +6,7 @@
 
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowLeft, ClipboardCheck, Coins, FlaskConical, GitFork, MessagesSquare, MoreHorizontal, Rocket, Square, Trash2 } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, Coins, FlaskConical, GitFork, MessagesSquare, MoreHorizontal, Rocket, Square, Trash2, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStory } from '../../data/queries';
 import { coreApi } from '../../hooks/useSse';
@@ -63,8 +63,14 @@ export default function TaskFocus({ id, tab }: { id: string; tab: TaskTab }) {
     if (!await askConfirm('Stop this task?\n\nAgents stop and open questions are withdrawn. Nothing already done is undone, and a build already running in Jenkins keeps running there.', { confirm: 'Stop' })) return;
     await t.act(() => coreApi.post(`/tasks/${enc}/stop`, {}), 'Stopped');
   };
+  const close = async () => {
+    if (!await askConfirm('Close this task for good?\n\nAgents stop and it moves to History as stopped. What was committed stays on its branch; nothing is pushed or undone.', { confirm: 'Close task' })) return;
+    if (await t.act(() => coreApi.del(`/tasks/${enc}`), 'Task closed')) navigate('/mission');
+  };
+  const ended = s.task.state === 'deployed' || s.task.state === 'failed';
   const more = [
     ...(rec?.workspaces.some((w) => !w.removed) ? [{ label: 'Discard its workspace', icon: Trash2, danger: true, onSelect: () => void t.discard() }] : []),
+    ...(!ended ? [{ label: 'Close this task', icon: XCircle, danger: true, onSelect: () => void close() }] : []),
   ];
 
   return (

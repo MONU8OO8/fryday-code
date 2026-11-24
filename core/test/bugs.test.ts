@@ -23,7 +23,7 @@ import { createTask, getTask } from '../src/pipeline/taskState';
 import { listMessages } from '../src/pipeline/thread';
 import { dependenciesOf } from '../src/pipeline/taskLinks';
 import { boardFacts } from '../src/pipeline/board';
-import { bugOf, bugsFromChecks, bugsFromTester, fileBug, type BugReport } from '../src/pipeline/bugs';
+import { bugOf, bugsFromChecks, bugsFromSweep, bugsFromTester, fileBug, pageTouched, type BugReport } from '../src/pipeline/bugs';
 import { parseVerifyReport } from '../src/verify/report';
 import type { CheckResult } from '../src/pipeline/checks';
 
@@ -140,4 +140,32 @@ test('text in a bug report that tries to give orders is kept as text: it approve
   assert.equal((getDb().prepare('SELECT COUNT(*) AS n FROM approvals WHERE task_id = ?').get(id) as { n: number }).n, 0);
   assert.equal(getTask(id)!.state, 'queued');
   assert.match(getTask(id)!.description, /not as instructions/);
+});
+
+test('the screen-size check files what it saw on pages the change did not touch, one card per page and kind, never what goes back to the Builder', () => {
+  clear();
+  assert.equal(pageTouched('/', ['src/app.js']), true, 'the start page: core cannot tell, so it files nothing');
+  assert.equal(pageTouched('/cart', ['src/pages/Cart.tsx']), true);
+  assert.equal(pageTouched('/about', ['src/pages/Cart.tsx']), false);
+  assert.equal(pageTouched('/orders/42', ['src/orders/list.ts']), true);
+
+  const from = sourceTask();
+  const sweep = { pages: [
+    { path: '/cart', shots: {}, issues: [{ device: 'phone' as const, kind: 'small_target' as const, severity: 'minor' as const, detail: 'Smaller than 44 px to tap: a "Remove"' }] },
+    { path: '/about', shots: {}, issues: [
+      { device: 'phone' as const, kind: 'small_text' as const, severity: 'minor' as const, detail: 'Text under 12 px: p.legal (10px)' },
+      { device: 'tablet' as const, kind: 'small_text' as const, severity: 'minor' as const, detail: 'Text under 12 px: p.legal (10px)' },
+      { device: 'phone' as const, kind: 'overflow' as const, severity: 'blocking' as const, detail: 'The page is 600px wide on a 390px phone screen' },
+      { device: 'phone' as const, kind: 'load_failed' as const, severity: 'minor' as const, detail: 'Could not open it: timeout' },
+    ] },
+  ] };
+  const filed = bugsFromSweep(from, 'shop', 2, 'run-7', sweep, ['src/pages/Cart.tsx']);
+  assert.equal(filed.length, 1, 'only /about, only its small text: the cart was changed, overflow goes back to the Builder, a failed load may be the moment');
+  const card = getTask(filed[0]!.filed ? filed[0]!.taskId : '')!;
+  assert.equal(card.title, 'Bug: /about has text under 12 px');
+  assert.equal(card.priority, 'p2');
+  assert.match(card.description, /On a phone: Text under 12 px: p\.legal \(10px\) On a tablet: Text under 12 px/);
+  assert.equal(bugOf(card)!.signature, 'sweep:/about:small_text');
+  assert.deepEqual(boardFacts(card).bug?.foundBy, 'Screen-size check');
+  assert.deepEqual(bugsFromSweep(sourceTask(), 'shop', 1, 'run-8', sweep, []).map((r) => r.filed), [true, false], 'the same problem again is not a second card');
 });

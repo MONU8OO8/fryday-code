@@ -29,7 +29,7 @@ function lesson(role: LessonRole, text: string, opts: { projectId?: string | nul
 }
 const clear = () => getDb().exec('DELETE FROM lesson_uses; DELETE FROM lessons;');
 
-test('only approved lessons reach an agent: proposed, rejected and retired ones never do', () => {
+test('only approved lessons reach an agent: proposed, rejected and retired ones never do', async () => {
   clear();
   const waiting = lesson('coder', 'Run the cart tests before reporting', { state: 'proposed' });
   const rejected = lesson('coder', 'Always rewrite the cart module', { state: 'proposed' });
@@ -37,11 +37,11 @@ test('only approved lessons reach an agent: proposed, rejected and retired ones 
   const retired = lesson('coder', 'Check the tax rounding helper');
   decide(retired.id, 'retired');
   assert.deepEqual(activeLessonsFor('coder', 'shop'), []);
-  assert.equal(lessonsFor('task-gate', 'coder', 'shop', { text: 'cart tests tax rounding' }), '', 'nothing to give');
+  assert.equal(await lessonsFor('task-gate', 'coder', 'shop', { text: 'cart tests tax rounding' }), '', 'nothing to give');
   assert.deepEqual(lessonsUsedOn('task-gate'), [], 'and nothing recorded');
 
   decide(waiting.id, 'active');
-  const text = lessonsFor('task-gate', 'coder', 'shop', { text: 'cart tests' });
+  const text = await lessonsFor('task-gate', 'coder', 'shop', { text: 'cart tests' });
   assert.ok(text.includes(LESSON_HEADING) && text.includes('Run the cart tests before reporting'));
   assert.ok(!text.includes('rewrite') && !text.includes('rounding'));
   assert.equal(getLesson(waiting.id)!.uses, 1);
@@ -89,12 +89,12 @@ test(`at most ${MAX_LESSONS} lessons and ${LESSONS_CHARS} characters, whole less
   assert.ok(long.every((l) => given.includes(`- ${l.text}`)), 'every picked lesson is given whole');
 });
 
-test('each use is recorded once per task and agent', () => {
+test('each use is recorded once per task and agent', async () => {
   clear();
   const l = lesson('analyst', 'Ask which page the change is for');
-  lessonsFor('task-a', 'analyst', 'shop', { text: 'page' });
-  lessonsFor('task-a', 'analyst', 'shop', { text: 'page' });
-  lessonsFor('task-b', 'analyst', 'shop', { text: 'page' });
+  await lessonsFor('task-a', 'analyst', 'shop', { text: 'page' });
+  await lessonsFor('task-a', 'analyst', 'shop', { text: 'page' });
+  await lessonsFor('task-b', 'analyst', 'shop', { text: 'page' });
   assert.equal(getLesson(l.id)!.uses, 2);
   assert.deepEqual(lessonsUsedOn('task-a').map((u) => [u.lessonId, u.role, u.outcome]), [[l.id, 'analyst', null]]);
 });
@@ -149,4 +149,29 @@ test('approving and changing lessons is for the owner at the UI only', async () 
   } finally {
     server.close();
   }
+});
+
+test('with the embedding model on, a lesson close in meaning comes first even with no tag in common; without it, tags decide', async () => {
+  clear();
+  const { setEmbedderForTests } = await import('../src/knowledge/index/embed');
+  const { meaningOf } = await import('../src/learning/inject');
+  const byTag = lesson('coder', 'Mind the login form', { tags: ['payment'] });
+  const byMeaning = lesson('coder', 'Checkout charges must be idempotent', { tags: [] });
+  const context = { text: 'Fix double payment when the card is charged twice' };
+  // A stand-in model: anything about paying or checking out points one way, everything else the other.
+  const vec = (t: string) => (/pay|checkout|charge|card/i.test(t) ? [1, 0] : [0, 1]);
+  const saved = process.env.FRYDAY_EMBED;
+  process.env.FRYDAY_EMBED = 'on';
+  setEmbedderForTests(async (texts) => ({ tolist: () => texts.map(vec) }));
+  try {
+    const meaning = await meaningOf(activeLessonsFor('coder', 'shop'), context);
+    assert.ok(meaning, 'scores when the model is there');
+    assert.ok(meaning!.get(byMeaning.id)! > meaning!.get(byTag.id)!);
+    assert.equal(rankLessons(activeLessonsFor('coder', 'shop'), context, 'shop', meaning!)[0]!.id, byMeaning.id);
+  } finally {
+    setEmbedderForTests(null);
+    process.env.FRYDAY_EMBED = saved;
+  }
+  assert.equal(await meaningOf(activeLessonsFor('coder', 'shop'), context), null, 'model off: no scores');
+  assert.equal(rankLessons(activeLessonsFor('coder', 'shop'), context, 'shop')[0]!.id, byTag.id, 'and tags decide');
 });

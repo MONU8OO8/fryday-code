@@ -38,7 +38,7 @@ import { evidenceDir, isVerifying } from '../pipeline/verifyFlow.js';
 import { ApprovalError, latestApproval, publicApproval, requestReleaseApproval } from '../pipeline/approvals.js';
 import { ReleaseError, latestRelease, revertTaskRelease } from '../pipeline/releaseFlow.js';
 import { setTaskNote, setTaskState, getTask, createTask } from '../pipeline/taskState.js';
-import { ownerAnswered, stoppedChoices, tryAgainAfterStop, acceptAsItIs, StoppedError, stopTask, sendBackToBuilder } from '../pipeline/pipeline.js';
+import { ownerAnswered, stoppedChoices, tryAgainAfterStop, acceptAsItIs, StoppedError, stopTask, sendBackToBuilder, retryStalledStage } from '../pipeline/pipeline.js';
 import { getConfig } from '../config.js';
 import { AttachmentError, MAX_ATTACHMENT_BYTES, listAttachments, saveAttachment } from '../pipeline/attachments.js';
 import { QuestionError, answerQuestion, listQuestions, skipOpenQuestions } from '../pipeline/questions.js';
@@ -239,6 +239,20 @@ tasksRouter.post('/:id/accept', (req, res) => {
   }
 });
 
+// ─── POST /api/tasks/:id/retry-stage ──────────────────────────────────────────
+// A stage stopped before it finished (an agent failed or ran out of time, checks could not
+// run): start it again as it is. Local work only; nothing is pushed. The owner's, at the UI.
+tasksRouter.post('/:id/retry-stage', (req, res) => {
+  if (!ownerAtUi(res, 'Start a stage again from the FryDay UI')) return;
+  const id = req.params['id']!;
+  if (!getTask(id)) { fail(res, 404, 'Task not found'); return; }
+  retryStalledStage(id).then((stage) => res.status(202).json({ ok: true, stage })).catch((err) => {
+    if (err instanceof StoppedError) { fail(res, err.status, err.message); return; }
+    console.error('[fryday-core] starting a stage again failed:', err);
+    fail(res, 500, 'It could not be started; see the core log');
+  });
+});
+
 // ─── POST /api/tasks/:id/stop · /api/tasks/:id/send-back ──────────────────────
 // Stop: agents stopped, open tickets withdrawn, a followed deploy let go of; nothing undone.
 // Send back: the owner tried the work and it is not right; one more Builder round with their
@@ -436,7 +450,10 @@ tasksRouter.get('/:id/runs', (req, res) => {
     FROM runs WHERE task_id = ? ORDER BY started_at
   `).all(id) as Array<{ id: string; role: string; round: number; state: string; model: string | null; engine: string; error_msg: string | null; exit_code: number | null; token_limit: number | null; started_at: number; ended_at: number | null }>;
   const usage = usageOfTaskRuns(id);
+  const packs = getDb().prepare('SELECT role, tokens, created_at FROM context_packs WHERE task_id = ? ORDER BY id').all(id) as Array<{ role: string; tokens: number; created_at: number }>;
   res.json({
+    // The code core found by search and gave to agents, instead of them reading files for it.
+    packs: packs.map((p) => ({ role: p.role, tokens: p.tokens, at: p.created_at })),
     runs: rows.map((r) => {
       const u = usageIn(usage, r.id);
       return {

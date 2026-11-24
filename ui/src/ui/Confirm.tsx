@@ -24,7 +24,7 @@ type Ask = (opts: ConfirmOptions) => Promise<boolean>;
 const ConfirmContext = createContext<Ask | null>(null);
 let mounted: Ask | null = null;
 
-const DANGER = /^(stop|remove|delete|forget|revert|sign out|discard)\b/i;
+const DANGER = /^(stop|remove|delete|forget|revert|sign out|discard|close)\b/i;
 
 /**
  * The same dialog from code outside a component's hooks: the first paragraph of `message` is

@@ -11,8 +11,8 @@ import AgentFlow, { type FlowNodeId } from '../../components/AgentFlow';
 import AgentCrew from '../../components/AgentCrew';
 import { useNow } from '../../components/Meters';
 import { useRunActivity, toolLabel } from '../../hooks/useRunActivity';
-import { fmtDuration } from '../../agents';
-import { Badge, Button, Section } from '../../ui';
+import { fmtDuration, look, modelName } from '../../agents';
+import { Alert, Badge, Button, Section } from '../../ui';
 import { ThreadCard } from './TaskIntake';
 import type { TaskRecordApi } from './useTaskRecord';
 
@@ -28,9 +28,15 @@ export default function FlowTab({ t }: { t: TaskRecordApi }) {
     : last.tools.length ? last.tools.map((x, i) => [toolLabel(x), last.toolInputs[i]].filter(Boolean).join(' · ')).join('  ')
     : last.text.split('\n')[0]!.slice(0, 120);
   const live = workspaces.filter((w) => !w.removed);
+  const stopped = (flow?.nodes ?? []).filter((n) => n.state === 'failed' && n.last?.error);
 
   return (
     <div className="space-y-3">
+      {stopped.map((n) => (
+        <Alert key={n.id} tone="danger" title={`The ${look(n.id).name} stopped`}>
+          {n.last!.error}{n.last!.model ? <span className="text-muted"> · {modelName(n.last!.model)}{n.last!.engine !== 'claude' ? ` on ${n.last!.engine}` : ''}</span> : null}
+        </Alert>
+      ))}
       {flow && (
         <Section title="Hand-offs" card
           actions={<span className="text-xs text-muted">{flow.current

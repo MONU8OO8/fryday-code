@@ -165,3 +165,48 @@ export async function executeBranchPush(ticket: Pick<ApprovalRow, 'id' | 'task_i
     setTaskState(taskId, 'needs_owner', `${done} ${message(err)}.`);
   }
 }
+
+/**
+ * After a restart: a task still "releasing" with no merge in flight was in the middle of an
+ * approved branch push. Whether the push landed is read from the remote (the approved commit
+ * at the tip of the branch it was pushed to); the task goes back to the owner either way, so it
+ * never stays stuck. Nothing is pushed here.
+ */
+export async function reconcileBranchPushesOnStartup(): Promise<void> {
+  const tasks = getDb().prepare(`
+    SELECT id FROM tasks WHERE state = 'releasing'
+      AND id NOT IN (SELECT task_id FROM releases WHERE state = 'running')
+  `).all() as Array<{ id: string }>;
+  for (const { id: taskId } of tasks) {
+    const ws = activeWorkspace(taskId);
+    const ticket = getDb().prepare(`
+      SELECT id, commit_sha FROM approvals WHERE task_id = ? AND action = 'push_branch' AND state = 'approved'
+      ORDER BY requested_at DESC, rowid DESC LIMIT 1
+    `).get(taskId) as { id: string; commit_sha: string | null } | undefined;
+    if (!ws || !ticket?.commit_sha) {
+      stop(taskId, 'FryDay restarted while this task was being released. Nothing is known to have been pushed: check the remote, then approve again if you still want it.');
+      continue;
+    }
+    const refs = ws.target_owned === 1 && ws.target_branch ? [ws.target_branch, ws.branch] : [ws.branch];
+    let landed: string | null = null;
+    let unreachable = false;
+    for (const ref of refs) {
+      try {
+        const out = await gitAsync(ws.repo_path, ['ls-remote', 'origin', `refs/heads/${ref}`]);
+        if (out.trim().split(/\s+/)[0] === ticket.commit_sha) { landed = ref; break; }
+      } catch {
+        unreachable = true;
+      }
+    }
+    if (landed) {
+      getDb().prepare('UPDATE task_workspaces SET pushed_ref = ?, pushed_sha = ? WHERE task_id = ? AND repo_id = ?').run(landed, ticket.commit_sha, taskId, ws.repo_id);
+      getDb().prepare(`UPDATE approvals SET state = 'executed' WHERE id = ?`).run(ticket.id);
+      sseEmit({ type: 'workspace_updated', taskId });
+      stop(taskId, `Pushed to ${landed} (${short(ticket.commit_sha)}); FryDay restarted right after.${getRepo(ws.repo_id)?.stgBranch ? ' Ask again to merge it into staging when you want that.' : ''}`);
+    } else if (unreachable) {
+      stop(taskId, `FryDay restarted during the push and could not reach the remote to see whether ${short(ticket.commit_sha)} arrived. Check the remote before approving again.`);
+    } else {
+      stop(taskId, 'FryDay restarted during the push, before it reached the remote. Nothing was pushed; approve again to retry.');
+    }
+  }
+}

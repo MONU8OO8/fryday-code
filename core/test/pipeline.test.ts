@@ -37,7 +37,8 @@ process.env.FRYDAY_RETRY_BACKOFF_MS = '0';
 import { initDb, getDb } from '../src/db/db';
 import { overrideRepo, saveProject } from '../src/registry/registry';
 import { activeRunIds, stopFollowing } from '../src/runner/supervisor';
-import { startTask, registerPipeline, StartError, stoppedChoices, tryAgainAfterStop, acceptAsItIs, StoppedError, stopTask, sendBackToBuilder, canSendBack, canStop } from '../src/pipeline/pipeline';
+import { startTask, registerPipeline, StartError, stoppedChoices, tryAgainAfterStop, acceptAsItIs, StoppedError, stopTask, sendBackToBuilder, canSendBack, canStop, retryStalledStage } from '../src/pipeline/pipeline';
+import { stalledStage } from '../src/pipeline/stopped';
 import { addMessage, listMessages } from '../src/pipeline/thread';
 import { askLead, registerLead, startProposal, startedProposals, parseProposal, LeadError } from '../src/pipeline/lead';
 import { taskStory } from '../src/pipeline/story';
@@ -621,7 +622,7 @@ test('a planner or coder that produces nothing usable hands the task to the owne
   script({ planner: { summary: 'incomplete' }, coder: [good] });
   const noPlan = addTask('Plan that is not a plan');
   assert.equal(await runToRest(noPlan), 'needs_owner');
-  assert.equal(note(noPlan), 'The planner did not return a usable plan');
+  assert.equal(note(noPlan), 'The Planner did not return a usable plan');
   assert.equal(calls().some((c) => c.role === 'coder'), false);
 
   script({ coder: [{}] });
@@ -731,7 +732,7 @@ test('a second busy failure of the same stage goes to the owner', { skip }, asyn
   script({ coder: [good], overloaded: { planner: 2 } });
   const id = addTask('Plan while the service stays busy');
   assert.equal(await runToRest(id), 'needs_owner');
-  assert.match(note(id), /^The planner failed: API Error: 529/);
+  assert.match(note(id), /^The Planner failed: API Error: 529/);
   assert.equal(calls().filter((c) => c.role === 'planner').length, 2);
   assert.equal(calls().some((c) => c.role === 'coder'), false);
 });
@@ -883,4 +884,26 @@ test('a test that tried to open a port in the check sandbox gets the reason in t
   assert.ok(coderFeedback(2, [failing("error: 'listen EPERM: operation not permitted 127.0.0.1'")], [], null).includes(NO_PORTS_HINT));
   assert.ok(coderFeedback(2, [failing("error: 'server did not start'")], [], null).includes(NO_PORTS_HINT));
   assert.ok(!coderFeedback(2, [failing('expected 5, got 6')], [], null).includes(NO_PORTS_HINT), 'an ordinary failure gets no such note');
+});
+
+test('a stage that stopped can be started again by the owner, and only while the task waits for them', { skip }, async () => {
+  script({ planner: { summary: 'incomplete' }, coder: [good] });
+  const id = addTask('Plan, stall, plan again');
+  assert.equal(await runToRest(id), 'needs_owner');
+  assert.deepEqual(stalledStage(id), { role: 'planner', round: 0 });
+  assert.deepEqual(taskStory(id)!.stalled, { role: 'planner', round: 0 }, 'the chat offers it');
+
+  // The owner fixes nothing here; the Planner simply does its job this time.
+  script({ coder: [good] });
+  const stage = await retryStalledStage(id);
+  assert.deepEqual(stage, { role: 'planner', round: 0 });
+  const start = Date.now();
+  while (!['awaiting_approval', 'failed'].includes(getTask(id)!.state) || activeRunIds().length > 0) {
+    if (Date.now() - start > 60_000) throw new Error(`still ${getTask(id)!.state}: ${note(id)}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(getTask(id)!.state, 'awaiting_approval');
+  assert.equal(stalledStage(id), null, 'gone once the task moved on');
+  assert.ok(listMessages(id).some((m) => m.body === 'You asked the Planner to try again.'));
+  await assert.rejects(retryStalledStage(id), (err: unknown) => err instanceof StoppedError && err.status === 409);
 });

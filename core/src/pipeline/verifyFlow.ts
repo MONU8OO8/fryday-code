@@ -38,14 +38,18 @@ import { startService, serviceUnreachableReason, type RunningService, type Servi
 import { apiTesterMcp, uiTesterMcp, removeRunMcp, findChrome, browserMarker, BROWSER_TOOL_PREFIX, SERVICE_REQUEST_TOOL, type RunMcp } from '../verify/tools.js';
 import { denyProxyPort, refusedSince } from '../verify/denyProxy.js';
 import { sweep, sweepBlocking, visitedPaths } from '../verify/sweep.js';
-import { bugsFromTester } from './bugs.js';
+import { bugsFromSweep, bugsFromTester } from './bugs.js';
+import { lessonsFor } from '../learning/inject.js';
 import { grantsFor } from '../connections/store.js';
 import {
   VERIFY_SCHEMA, BROWSER_DIR, TESTER_NAME, TESTER_ROLE, emptyVerification, parseVerifyReport, reportPasses, verifyFeedback, verifySummary,
   writeVerifyBrief, type TesterKind, type Verification,
 } from '../verify/report.js';
 
-const prompt = (name: string) => fs.readFileSync(path.join(__dirname, '..', 'agents', 'prompts', `${name}.md`), 'utf8').trim();
+/** A prompt file; a line `{{include name}}` is replaced by that file (text the testers share). */
+const prompt = (name: string): string =>
+  fs.readFileSync(path.join(__dirname, '..', 'agents', 'prompts', `${name}.md`), 'utf8').trim()
+    .replace(/^\{\{include ([\w-]+)\}\}$/gm, (_m, inc: string) => prompt(inc));
 const PROMPTS: Record<TesterKind, string> = { api: prompt('api-tester'), ui: prompt('ui-tester') };
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -192,7 +196,12 @@ function stopWatching(taskId: string): void {
 /** Core's own look at the visited pages at phone, tablet and desktop size, after the UI tester passed. */
 async function sizeSweep(a: Active, runId: string): Promise<void> {
   const chrome = findChrome();
-  if (!chrome) return;
+  if (!chrome) {
+    // Said, not skipped in silence: the owner should know the pages were not checked at other sizes.
+    a.verification.sweep = { pages: [], error: 'No Chrome or Chromium was found, so the pages were not checked at phone, tablet and desktop size.' };
+    save(a.taskId, a.round, a.verification);
+    return;
+  }
   const row = getDb().prepare('SELECT log_path FROM runs WHERE id = ?').get(runId) as { log_path: string } | undefined;
   let log = '';
   try { log = row ? fs.readFileSync(row.log_path, 'utf8') : ''; } catch { /* the start page is still swept */ }
@@ -202,6 +211,9 @@ async function sizeSweep(a: Active, runId: string): Promise<void> {
     denyProxyPort: await denyProxyPort(), servicePort: a.service.port, key: a.taskId, evidenceDir: evidenceDir(a.taskId, a.round),
   });
   save(a.taskId, a.round, a.verification);
+  // What the sweep saw on pages this change did not touch goes on the board as bugs, within the caps.
+  const files = JSON.parse(activeWorkspace(a.taskId)?.files_json ?? '[]') as Array<{ path: string }>;
+  bugsFromSweep(a.taskId, a.ws.repo_id, a.round, runId, a.verification.sweep, files.map((f) => f.path));
 }
 
 /** A browser the tester's own process did not take down with it. */
@@ -438,6 +450,8 @@ async function startNext(host: VerifyHost, a: Active): Promise<void> {
       ? `The ${TESTER_NAME[previous.kind]} used this same running service before you and found no problem. It may have created or changed data in it.`
       : null,
     ownerNotes: host.ownerNotes(taskId),
+    // The testers share the Checker's lessons: what went wrong when this project was tested before.
+    lessons: await lessonsFor(taskId, 'tester', ws.repo_id, { text: `${task.title}\n${task.description}`, files: files.map((f) => f.path) }),
   });
 
   setTaskNote(taskId, `Round ${round}: the ${TESTER_NAME[kind]} is ${kind === 'api' ? 'using the running service' : 'using the pages in a browser'}`);

@@ -16,7 +16,9 @@ export default function TokensTab({ t }: { t: TaskRecordApi }) {
   const runs = useRuns(task.id);
   if (runs.isPending) return <SkeletonRows rows={3} />;
   if (runs.error) return <Alert tone="danger" title="Could not load the runs" onRetry={() => void runs.refetch()}>{String(runs.error.message)}</Alert>;
-  const list = runs.data ?? [];
+  const list = runs.data?.runs ?? [];
+  const packs = runs.data?.packs ?? [];
+  const packTokens = packs.reduce((n, p) => n + p.tokens, 0);
   if (!list.length) return <EmptyState icon={<Coins className="h-5 w-5" />} title="No agent has run yet" text="Each agent's tokens appear here as it works." />;
   const limit = flow?.budget.limitTokens ?? 0;
   const used = list.reduce((n, r) => n + r.tokens.counted, 0);
@@ -36,6 +38,11 @@ export default function TokensTab({ t }: { t: TaskRecordApi }) {
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used} aria-label="Tokens used of the task's limit">
           <div className={share > 0.85 ? 'h-full rounded-full bg-warn' : 'h-full rounded-full bg-accent'} style={{ width: `${share * 100}%` }} />
         </div>
+        {packs.length > 0 && (
+          <p className="mt-2 text-xs text-muted">
+            Code found by search and handed to the agents: <span className="font-medium text-fg">{fmtTokens(packTokens)} tokens</span> in {packs.length} section{packs.length === 1 ? '' : 's'}, so they read less of the project themselves.
+          </p>
+        )}
         <ul className="mt-3 space-y-1.5">
           {roles.map(([role, n]) => {
             const l = look(role);

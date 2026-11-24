@@ -11,6 +11,8 @@ import { git } from '../../pipeline/worktrees.js';
 import type { WorkspaceRow } from '../../pipeline/workspaces.js';
 import { indexProject, indexState, indexTaskFiles } from './indexer.js';
 import { relevantCode } from './retrieve.js';
+import { tokensOf } from './chunk.js';
+import { getDb, nowMs } from '../../db/db.js';
 
 export type PackRole = 'planner' | 'coder' | 'coder_round' | 'tester';
 
@@ -43,11 +45,20 @@ export async function syncTaskIndex(taskId: string, ws: WorkspaceRow): Promise<v
   }
 }
 
+/** Kept for the owner to see; a failure to record it never stops the agent. */
+function recordPack(taskId: string, role: PackRole, tokens: number): void {
+  try {
+    getDb().prepare('INSERT INTO context_packs (task_id, role, tokens, created_at) VALUES (?, ?, ?, ?)').run(taskId, role, tokens, nowMs());
+  } catch { /* the record is a help, not a need */ }
+}
+
 /** A "Relevant code" section for this task, or '' when there is nothing to show. Never throws. */
 export async function codePackFor(taskId: string, ws: WorkspaceRow, role: PackRole, query: string, boostPaths: string[] = []): Promise<string> {
   try {
     await syncTaskIndex(taskId, ws);
-    return await within(relevantCode({ projectId: ws.repo_id, taskId, query, budget: PACK_BUDGET[role], boostPaths }), 25_000, '');
+    const pack = await within(relevantCode({ projectId: ws.repo_id, taskId, query, budget: PACK_BUDGET[role], boostPaths }), 25_000, '');
+    if (pack) recordPack(taskId, role, tokensOf(pack));
+    return pack;
   } catch {
     return '';
   }

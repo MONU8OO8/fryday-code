@@ -468,3 +468,36 @@ test('the Chat webhook is checked, kept private, and a failed post never stops a
 test("through all of it the owner's working copy was never touched", { skip }, () => {
   assert.equal(ownerState(), ownerBefore);
 });
+
+test('a restart in the middle of an approved branch push never leaves the task stuck: the remote says whether it landed', { skip }, async () => {
+  const { reconcileBranchPushesOnStartup } = await import('../src/pipeline/pushFlow');
+  const { setTaskState } = await import('../src/pipeline/taskState');
+  remoteBranch('feat/resume', 'resume.js', ME);
+  script({ analyst: [brief({ continueOn: 'feat/resume', continueWhy: 'It already starts this.' })], coder: [adds('resumed')] });
+  const id = addTask('Finish the resume function');
+  startTask(id, REPO);
+  assert.equal(await rest(id), 'waiting_owner');
+  answerQuestion(id, openQuestions(id)[0]!.id, 'continue:feat/resume');
+  ownerAnswered(id);
+  assert.equal(await rest(id), 'awaiting_approval');
+  const ticket = latestApproval(id)!;
+  assert.equal(ticket.action, 'push_branch');
+  const before = remoteSha('feat/resume');
+
+  // Core stopped after the yes was recorded and before the push reached the remote.
+  getDb().prepare(`UPDATE approvals SET state = 'approved', resolved_at = ? WHERE id = ?`).run(Date.now(), ticket.id);
+  setTaskState(id, 'releasing', 'Pushing to feat/resume');
+  await reconcileBranchPushesOnStartup();
+  assert.equal(getTask(id)!.state, 'needs_owner');
+  assert.match(note(id), /before it reached the remote\. Nothing was pushed; approve again to retry/);
+  assert.equal(remoteSha('feat/resume'), before, 'nothing was pushed by the recovery');
+
+  // This time the push had landed: the recovery sees the approved commit on the remote and says so.
+  execFileSync('git', ['-C', main, 'push', '-q', 'origin', `${ticket.commit_sha}:refs/heads/feat/resume`]);
+  setTaskState(id, 'releasing', 'Pushing to feat/resume');
+  await reconcileBranchPushesOnStartup();
+  assert.equal(getTask(id)!.state, 'needs_owner');
+  assert.match(note(id), /^Pushed to feat\/resume \([0-9a-f]{8}\); FryDay restarted right after\. Ask again to merge it into staging/);
+  assert.equal(getWorkspaces(id)[0]!.pushed_ref, 'feat/resume');
+  assert.equal(latestApproval(id)!.state, 'executed');
+});
