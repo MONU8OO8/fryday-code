@@ -6,7 +6,7 @@
  */
 
 import { getDb } from '../db/db.js';
-import { countedTokens, getRunUsage } from './usage.js';
+import { countedTokens, usageIn, usageOfRuns } from './usage.js';
 import { shortenPaths } from './runEvents.js';
 import { redactSecrets } from '../secretPatterns.js';
 import type { CheckResult } from '../pipeline/checks.js';
@@ -105,7 +105,8 @@ function lessonTasks(): Set<string> {
 function scoreRole(role: LaneRole, runs: RunRow[], rounds: RoundRow[]): RoleScore {
   const mine = runs.filter((r) => r.role === role || (role === 'fryday' && r.role === 'system'));
   const tasks = new Set(mine.flatMap((r) => (r.task_id ? [r.task_id] : [])));
-  const tokens = mine.reduce((n, r) => n + countedTokens(getRunUsage(r.id)), 0);
+  const usage = usageOfRuns(mine.map((r) => r.id));
+  const tokens = mine.reduce((n, r) => n + countedTokens(usageIn(usage, r.id)), 0);
   const ended = mine.filter((r) => r.ended_at !== null);
   const score: RoleScore = {
     runs: mine.length,
@@ -194,8 +195,9 @@ export function costAnalytics(days = 30, now = Date.now()): CostAnalytics {
     row.tokens += tokens; row.reusedTokens += reused; row.minutes += minutes; row.runs += 1;
     map.set(key, row);
   };
+  const usage = usageOfRuns(runs.map((r) => r.id));
   for (const r of runs) {
-    const u = getRunUsage(r.id);
+    const u = usageIn(usage, r.id);
     const minutes = r.ended_at ? (r.ended_at - r.started_at) / 60_000 : 0;
     add(stage, STAGE_OF[r.role] ?? 'Other', countedTokens(u), u.cacheReadTokens, minutes);
     const repo = r.repo_id ?? r.planned;

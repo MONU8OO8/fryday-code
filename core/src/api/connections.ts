@@ -9,6 +9,7 @@
  */
 
 import { Router, type Response } from 'express';
+import { emitOnChange } from './events.js';
 import { z } from 'zod';
 import { checkConnections, type ConnectionsReport } from '../connections/doctor.js';
 import { ConnectionError, configureConnection, discoverConnection, listDataConnections } from '../connections/store.js';
@@ -17,6 +18,8 @@ export const connectionsRouter = Router();
 
 // The checks start programs; two pages asking at once share one run.
 let running: Promise<ConnectionsReport> | null = null;
+
+connectionsRouter.use(emitOnChange('connections_updated'));
 
 connectionsRouter.get('/', async (_req, res) => {
   running ??= checkConnections().finally(() => { running = null; });

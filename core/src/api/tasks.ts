@@ -3,8 +3,11 @@
  * POST   /api/tasks          — create a task; with repoId, start the pipeline in that repo
  * GET    /api/tasks          — list tasks (paginated)
  * GET    /api/tasks/:id      — task detail + plan + runs + usage
- * PATCH  /api/tasks/:id      — update state or metadata (admin/internal)
- * DELETE /api/tasks/:id      — cancel a task
+ * GET    /api/tasks/overview — open tasks and a page of finished ones (?cursor&limit&project&origin&priority&q)
+ * GET    /api/tasks/:id/runs — the task's agent runs: role, round, state, model, error, tokens
+ * GET    /api/tasks/:id/evidence — the screenshots core kept, by round
+ * PATCH  /api/tasks/:id      — change the title or description (the state moves only through the task's actions)
+ * DELETE /api/tasks/:id      — close a task: agents stopped, the task failed through the state machine
  * POST   /api/tasks/:id/start     — start the task ({ repoId?, branch? }); without a project the Analyst works it out
  * DELETE /api/tasks/:id/workspace — discard the task's worktree and branch
  * POST   /api/tasks/:id/attachments            — attach a document (raw body, file name in x-file-name)
@@ -20,7 +23,7 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { getDb, nowMs } from '../db/db.js';
-import { getRunUsage, getTaskUsage } from '../runner/usage.js';
+import { countedTokens, getTaskUsage, usageIn, usageOfTaskRuns } from '../runner/usage.js';
 import { sseEmit } from './events.js';
 import { killRun } from '../runner/supervisor.js';
 import fs from 'fs';
@@ -34,14 +37,14 @@ import { deployForOwner } from '../deploy/ownerDeploy.js';
 import { evidenceDir, isVerifying } from '../pipeline/verifyFlow.js';
 import { ApprovalError, latestApproval, publicApproval, requestReleaseApproval } from '../pipeline/approvals.js';
 import { ReleaseError, latestRelease, revertTaskRelease } from '../pipeline/releaseFlow.js';
-import { setTaskNote, getTask, createTask } from '../pipeline/taskState.js';
+import { setTaskNote, setTaskState, getTask, createTask } from '../pipeline/taskState.js';
 import { ownerAnswered, stoppedChoices, tryAgainAfterStop, acceptAsItIs, StoppedError, stopTask, sendBackToBuilder } from '../pipeline/pipeline.js';
 import { getConfig } from '../config.js';
 import { AttachmentError, MAX_ATTACHMENT_BYTES, listAttachments, saveAttachment } from '../pipeline/attachments.js';
 import { QuestionError, answerQuestion, listQuestions, skipOpenQuestions } from '../pipeline/questions.js';
 import { addMessage, listMessages } from '../pipeline/thread.js';
 import { parseBrief } from '../pipeline/brief.js';
-import { taskStory, tasksOverview } from '../pipeline/story.js';
+import { taskStory, overviewPage } from '../pipeline/story.js';
 import { traceability } from '../pipeline/traceability.js';
 import { askLead, markNotesHandled, startProposal, LeadError } from '../pipeline/lead.js';
 import { PRIORITIES } from '../pipeline/taskState.js';
@@ -49,6 +52,8 @@ import { addDependency, removeDependency, reorderBacklog, unmetDependencies, upd
 import { splitIntoSubtasks, validSplit } from '../pipeline/initiative.js';
 import { kickScheduler } from '../pipeline/scheduler.js';
 import { listRepos } from '../registry/registry.js';
+import { fail, invalid, ownerAtUi } from './respond.js';
+import type { TaskState } from '../pipeline/stateMachine.js';
 
 export const tasksRouter = Router();
 
@@ -91,12 +96,37 @@ function linkFailed(res: express.Response, err: unknown): void {
 }
 
 const StartBody = z.object({ repoId: z.string().min(1).optional(), branch: z.string().min(1).max(200).optional() });
+const NoteBody = z.object({ note: z.string().max(20_000).optional() });
+const MessageBody = z.object({ body: z.string().trim().min(1, 'The message is empty').max(20_000), lead: z.boolean().optional() });
+const AnswerBody = z.object({ answer: z.string().max(20_000) });
+const DeployBody = z.object({ job: z.string().trim().max(200).optional() });
+const TASK_STATES = ['queued', 'intake', 'waiting_owner', 'planning', 'workspace', 'coding', 'testing', 'verifying', 'awaiting_approval', 'releasing', 'deploying', 'deployed', 'failed', 'needs_owner', 'tracking'] as const satisfies readonly TaskState[];
+const ListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+  state: z.enum(TASK_STATES).optional(),
+});
+const OverviewQuery = z.object({
+  // 100 by default, as before paging, so a page that does not page yet still shows as much.
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+  /** updated_at of the last finished task already shown: the next page starts after it. */
+  cursor: z.coerce.number().int().min(0).optional(),
+  project: z.string().min(1).max(64).optional(),
+  origin: z.enum(['owner', 'bug']).optional(),
+  priority: z.enum(PRIORITIES).optional(),
+  q: z.string().trim().max(200).optional(),
+});
+/** What a caller may change on a task directly. Its state moves only through the task's own actions. */
+const PatchBody = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().trim().min(1).max(20_000).optional(),
+}).strict().refine((b) => b.title !== undefined || b.description !== undefined, 'Nothing to update');
 
 // ─── POST /api/tasks ──────────────────────────────────────────────────────────
 tasksRouter.post('/', (req, res) => {
   const parsed = CreateTaskBody.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid body', details: parsed.error.flatten() });
+    invalid(res, parsed.error);
     return;
   }
 
@@ -154,7 +184,7 @@ tasksRouter.post('/', (req, res) => {
 // ─── POST /api/tasks/:id/start ────────────────────────────────────────────────
 tasksRouter.post('/:id/start', (req, res) => {
   const parsed = StartBody.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: 'repoId and branch must be text' }); return; }
+  if (!parsed.success) { invalid(res, parsed.error, 'repoId and branch must be text'); return; }
   try {
     startTask(req.params['id'], parsed.data.repoId ?? null, { branch: parsed.data.branch });
     res.status(202).json({ ok: true });
@@ -180,11 +210,13 @@ tasksRouter.post('/:id/approval', (req, res) => {
 // note for the team), or the change taken as it is, on to the usual approval. Only the owner
 // at the UI may do either.
 tasksRouter.post('/:id/try-again', (req, res) => {
-  if (res.locals['authVia'] !== 'cookie') { res.status(403).json({ error: 'Trying again must be asked for in the FryDay UI' }); return; }
+  if (!ownerAtUi(res, 'Trying again must be asked for in the FryDay UI')) return;
   const id = req.params['id']!;
-  if (!getTask(id)) { res.status(404).json({ error: 'Task not found' }); return; }
-  if (!stoppedChoices(id).tryAgain) { res.status(409).json({ error: 'This task is not waiting for you to try again' }); return; }
-  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!getTask(id)) { fail(res, 404, 'Task not found'); return; }
+  const body = NoteBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error); return; }
+  if (!stoppedChoices(id).tryAgain) { fail(res, 409, 'This task is not waiting for you to try again'); return; }
+  const note = body.data.note?.trim() ?? '';
   if (note) addMessage(id, 'owner', 'note', note);
   markNotesHandled(id);
   void tryAgainAfterStop(id).catch((err) => {
@@ -227,10 +259,12 @@ tasksRouter.post('/:id/stop', (req, res) => {
 });
 
 tasksRouter.post('/:id/send-back', (req, res) => {
-  if (res.locals['authVia'] !== 'cookie') { res.status(403).json({ error: 'Send work back from the FryDay UI' }); return; }
+  if (!ownerAtUi(res, 'Send work back from the FryDay UI')) return;
   const id = req.params['id']!;
-  if (!getTask(id)) { res.status(404).json({ error: 'Task not found' }); return; }
-  const note = typeof req.body?.note === 'string' ? req.body.note : '';
+  if (!getTask(id)) { fail(res, 404, 'Task not found'); return; }
+  const body = NoteBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error); return; }
+  const note = body.data.note ?? '';
   stoppedReply(res, async () => { await sendBackToBuilder(id, note); markNotesHandled(id); });
 });
 
@@ -260,7 +294,9 @@ tasksRouter.post('/:id/deploy', async (req, res) => {
   const id = req.params['id']!;
   const release = latestRelease(id);
   if (!release || release.state !== 'pushed') { res.status(409).json({ error: 'This task has nothing on staging to deploy' }); return; }
-  const job = typeof req.body?.job === 'string' && req.body.job.trim() ? req.body.job.trim() : null;
+  const body = DeployBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error, 'job must be the name of a Jenkins job'); return; }
+  const job = body.data.job || null;
   const said = await deployForOwner(id, release, { atUi: res.locals['authVia'] === 'cookie', job });
   addMessage(id, 'fryday', 'reply', said);
   const ticket = latestApproval(id);
@@ -307,11 +343,11 @@ tasksRouter.post('/:id/attachments', express.raw({ type: 'application/octet-stre
 tasksRouter.post('/:id/messages', (req, res) => {
   const task = getTask(req.params['id']!);
   if (!task) { res.status(404).json({ error: 'Task not found' }); return; }
-  const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
-  if (!body) { res.status(400).json({ error: 'The message is empty' }); return; }
-  const message = addMessage(task.id, 'owner', 'note', body);
+  const parsed = MessageBody.safeParse(req.body ?? {});
+  if (!parsed.success) { invalid(res, parsed.error, parsed.error.issues[0]?.message ?? 'The message is not valid'); return; }
+  const message = addMessage(task.id, 'owner', 'note', parsed.data.body);
   // The Lead reads it and answers in the chat; { lead: false } keeps it a plain note.
-  if (req.body?.lead !== false) askLead(task.id);
+  if (parsed.data.lead !== false) askLead(task.id);
   res.status(201).json(message);
 });
 
@@ -346,16 +382,17 @@ tasksRouter.post('/:id/questions/skip', (req, res) => {
 tasksRouter.post('/:id/questions/:qid/answer', (req, res) => {
   const id = req.params['id']!;
   if (!getTask(id)) { res.status(404).json({ error: 'Task not found' }); return; }
-  const answer = typeof req.body?.answer === 'string' ? req.body.answer : '';
-  questionReply(res, () => ({ question: answerQuestion(id, req.params['qid']!, answer), resumed: ownerAnswered(id) }));
+  const parsed = AnswerBody.safeParse(req.body ?? {});
+  if (!parsed.success) { invalid(res, parsed.error, 'answer must be text'); return; }
+  questionReply(res, () => ({ question: answerQuestion(id, req.params['qid']!, parsed.data.answer), resumed: ownerAnswered(id) }));
 });
 
 // ─── GET /api/tasks ───────────────────────────────────────────────────────────
 tasksRouter.get('/', (req, res) => {
+  const query = ListQuery.safeParse(req.query);
+  if (!query.success) { invalid(res, query.error); return; }
   const db = getDb();
-  const limit = Math.min(parseInt(String(req.query['limit'] ?? 50), 10), 200);
-  const offset = parseInt(String(req.query['offset'] ?? 0), 10);
-  const state = req.query['state'] as string | undefined;
+  const { limit, offset, state } = query.data;
 
   const where = state ? `WHERE state = ?` : '';
   const params = state ? [state, limit, offset] : [limit, offset];
@@ -368,8 +405,10 @@ tasksRouter.get('/', (req, res) => {
 // ─── GET /api/tasks/overview ──────────────────────────────────────────────────
 // Every recent task with its group, one plain line and its journey (the simple UI's list).
 // Registered before /:id, so "overview" is never read as a task id.
-tasksRouter.get('/overview', (_req, res) => {
-  res.json({ tasks: tasksOverview() });
+tasksRouter.get('/overview', (req, res) => {
+  const query = OverviewQuery.safeParse(req.query);
+  if (!query.success) { invalid(res, query.error); return; }
+  res.json(overviewPage(query.data));
 });
 
 // ─── GET /api/tasks/:id/story ─────────────────────────────────────────────────
@@ -387,6 +426,46 @@ tasksRouter.get('/:id/trace', (req, res) => {
   res.json(trace);
 });
 
+// ─── GET /api/tasks/:id/runs ──────────────────────────────────────────────────
+// Each agent run on the task, oldest first: what the Tokens and Flow tabs show. No log paths.
+tasksRouter.get('/:id/runs', (req, res) => {
+  const id = req.params['id']!;
+  if (!getTask(id)) { fail(res, 404, 'Task not found'); return; }
+  const rows = getDb().prepare(`
+    SELECT id, role, round, state, model, engine, error_msg, exit_code, token_limit, started_at, ended_at
+    FROM runs WHERE task_id = ? ORDER BY started_at
+  `).all(id) as Array<{ id: string; role: string; round: number; state: string; model: string | null; engine: string; error_msg: string | null; exit_code: number | null; token_limit: number | null; started_at: number; ended_at: number | null }>;
+  const usage = usageOfTaskRuns(id);
+  res.json({
+    runs: rows.map((r) => {
+      const u = usageIn(usage, r.id);
+      return {
+        id: r.id, role: r.role, round: r.round, state: r.state, model: r.model, engine: r.engine, error: r.error_msg, exitCode: r.exit_code,
+        tokenLimit: r.token_limit, startedAt: r.started_at, endedAt: r.ended_at,
+        tokens: { counted: countedTokens(u), input: u.inputTokens, output: u.outputTokens, cacheWrite: u.cacheWriteTokens, reused: u.cacheReadTokens },
+      };
+    }),
+  });
+});
+
+// ─── GET /api/tasks/:id/evidence ──────────────────────────────────────────────
+// The screenshots core kept for the task, by round, newest round first. Names only: each is
+// served by the route below.
+tasksRouter.get('/:id/evidence', (req, res) => {
+  const id = req.params['id']!;
+  if (!/^T-\d+$/.test(id) || !getTask(id)) { fail(res, 404, 'Task not found'); return; }
+  let folders: string[] = [];
+  try { folders = fs.readdirSync(path.dirname(evidenceDir(id, 1))); } catch { /* nothing kept yet */ }
+  const rounds = folders.flatMap((f) => (/^r(\d+)$/.exec(f) ? [Number(f.slice(1))] : [])).sort((a, b) => b - a);
+  const evidence = rounds.flatMap((round) => {
+    const dir = evidenceDir(id, round);
+    let names: string[] = [];
+    try { names = fs.readdirSync(dir).filter((n) => /^[\w.-]+\.(png|jpe?g)$/i.test(n)).sort(); } catch { /* no screenshots for this round */ }
+    return names.length ? [{ round, shots: names }] : [];
+  });
+  res.json({ evidence });
+});
+
 // ─── GET /api/tasks/:id ───────────────────────────────────────────────────────
 tasksRouter.get('/:id', (req, res) => {
   const db = getDb();
@@ -394,9 +473,10 @@ tasksRouter.get('/:id', (req, res) => {
   if (!task) { res.status(404).json({ error: 'Task not found' }); return; }
 
   const runs = db.prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC').all(req.params['id']);
-  const runsWithUsage = (runs as Array<{ id: string } & Record<string, unknown>>).map((r) => ({
+  const usageByRun = usageOfTaskRuns(req.params['id']);
+  const runsWithUsage = (runs as Array<{ id: string } & Record<string, unknown>>).map(({ log_path: _log, ...r }) => ({
     ...r,
-    usage: getRunUsage(r.id),
+    usage: usageIn(usageByRun, r.id),
   }));
   const usage = getTaskUsage(req.params['id']);
   const workspaces = getWorkspaces(req.params['id']).map((w) => ({
@@ -488,45 +568,37 @@ tasksRouter.delete('/:id/dependencies/:dep', (req, res) => {
 });
 
 // ─── PATCH /api/tasks/:id ─────────────────────────────────────────────────────
+// The title and description only. A state, plan or metadata is never written from outside:
+// those move through the task's own actions, which check every transition.
 tasksRouter.patch('/:id', (req, res) => {
-  const db = getDb();
-  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params['id']);
-  if (!task) { res.status(404).json({ error: 'Task not found' }); return; }
-
-  const allowed = ['state', 'plan_json', 'metadata_json'] as const;
-  const updates: string[] = [];
-  const values: unknown[] = [];
-
-  for (const key of allowed) {
-    if (req.body[key] !== undefined) {
-      updates.push(`${key} = ?`);
-      values.push(typeof req.body[key] === 'object' ? JSON.stringify(req.body[key]) : req.body[key]);
-    }
-  }
-
-  if (updates.length === 0) { res.status(400).json({ error: 'Nothing to update' }); return; }
-  updates.push('updated_at = ?');
-  values.push(nowMs(), req.params['id']);
-
-  db.prepare(`UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`).run(...values);
-  const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params['id']);
-  sseEmit({ type: 'task_updated', task: updated });
+  const id = req.params['id']!;
+  if (!getTask(id)) { fail(res, 404, 'Task not found'); return; }
+  const parsed = PatchBody.safeParse(req.body ?? {});
+  if (!parsed.success) { invalid(res, parsed.error, 'Only the title and the description can be changed here'); return; }
+  const { title, description } = parsed.data;
+  getDb().prepare('UPDATE tasks SET title = COALESCE(?, title), description = COALESCE(?, description), updated_at = ? WHERE id = ?')
+    .run(title ?? null, description ?? null, nowMs(), id);
+  const updated = getTask(id)!;
+  sseEmit({ type: 'task_updated', taskId: id, task: updated });
   res.json(updated);
 });
 
 // ─── DELETE /api/tasks/:id ────────────────────────────────────────────────────
+// Closing a task goes through the state machine like any other ending, so what follows an
+// ending (the initiative's rollup, the scheduler, the owner's notice, the retro) happens too.
 tasksRouter.delete('/:id', (req, res) => {
-  const db = getDb();
-  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params['id']) as { state: string } | undefined;
-  if (!task) { res.status(404).json({ error: 'Task not found' }); return; }
+  const id = req.params['id']!;
+  const task = getTask(id);
+  if (!task) { fail(res, 404, 'Task not found'); return; }
+  if (task.state === 'deployed' || task.state === 'failed') { fail(res, 409, 'This task has already ended'); return; }
 
-  // Kill any running runs
-  const runs = db.prepare(`SELECT id FROM runs WHERE task_id = ? AND state = 'running'`).all(req.params['id']) as Array<{ id: string }>;
+  const db = getDb();
+  const runs = db.prepare(`SELECT id FROM runs WHERE task_id = ? AND state = 'running'`).all(id) as Array<{ id: string }>;
   for (const run of runs) killRun(run.id);
 
-  db.prepare(`UPDATE tasks SET state = 'failed', updated_at = ? WHERE id = ?`).run(nowMs(), req.params['id']);
+  setTaskState(id, 'failed', 'Closed by you');
   // A service core started for this task is stopped with it.
-  void stopTaskWork(req.params['id']).catch((err) => console.error(`[fryday-core] could not stop the work of ${req.params['id']}:`, err));
-  sseEmit({ type: 'task_cancelled', taskId: req.params['id'] });
+  void stopTaskWork(id).catch((err) => console.error(`[fryday-core] could not stop the work of ${id}:`, err));
+  sseEmit({ type: 'task_cancelled', taskId: id });
   res.json({ ok: true });
 });

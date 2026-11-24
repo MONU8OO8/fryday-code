@@ -295,7 +295,7 @@ test('the owner is nudged in the app every time, and on the Mac unless that is s
   assert.equal(alerts.length, before + 1);
   assert.equal(alerts.at(-1)!.title, 'FryDay · T-99');
   assert.equal(alerts.at(-1)!.body, 'Nudge test: Needs your decision: something');
-  const toast = written.map((w) => w.match(/^data: (.*)\n\n$/)?.[1]).filter(Boolean).map((j) => JSON.parse(j!)).find((e) => e.type === 'owner_alert');
+  const toast = written.map((w) => w.match(/^(?:id: \d+\n)?data: (.*)\n\n$/)?.[1]).filter(Boolean).map((j) => JSON.parse(j!)).find((e) => e.type === 'owner_alert');
   assert.deepEqual(toast, { type: 'owner_alert', taskId: 'T-99', title: 'T-99 · Nudge test', text: 'Needs your decision: something', kind: 'decision' });
 
   updateSettings({ alerts: { mac: false } });

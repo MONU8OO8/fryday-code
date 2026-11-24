@@ -10,6 +10,8 @@
  */
 
 import { Router } from 'express';
+import { z } from 'zod';
+import { invalid } from './respond.js';
 import { ChatConfigError, chatStatus, postToChat, removeWebhook, saveWebhook } from '../notify/chat.js';
 
 export const notificationsRouter = Router();
@@ -21,7 +23,9 @@ notificationsRouter.get('/', (_req, res) => {
 notificationsRouter.put('/chat', (req, res) => {
   if (res.locals['authVia'] !== 'cookie') { res.status(403).json({ error: 'Set the Chat space in the FryDay Code UI' }); return; }
   try {
-    res.json({ chat: saveWebhook(typeof req.body?.webhookUrl === 'string' ? req.body.webhookUrl : '') });
+    const body = z.object({ webhookUrl: z.string().trim().max(2048) }).safeParse(req.body ?? {});
+    if (!body.success) { invalid(res, body.error, 'webhookUrl must be the space\'s incoming webhook address'); return; }
+    res.json({ chat: saveWebhook(body.data.webhookUrl) });
   } catch (err) {
     if (!(err instanceof ChatConfigError)) throw err;
     res.status(400).json({ error: err.message });

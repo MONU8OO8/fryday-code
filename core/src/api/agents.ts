@@ -13,7 +13,7 @@ import fs from 'fs';
 import { Router } from 'express';
 import { getDb } from '../db/db.js';
 import { killRun, activeRunIds } from '../runner/supervisor.js';
-import { countedTokens, getRunUsage } from '../runner/usage.js';
+import { countedTokens, getRunUsage, usageIn, usageOfRuns } from '../runner/usage.js';
 import { recentActivity, shortenPaths } from '../runner/runEvents.js';
 import { runTimeline, summarizeRunLog, toolLabel } from '../runner/runTimeline.js';
 import { LANE_ROLES, costAnalytics, scorecards } from '../runner/scorecard.js';
@@ -31,13 +31,14 @@ agentsRouter.get('/', (_req, res) => {
     .prepare(`SELECT * FROM runs ORDER BY started_at DESC LIMIT 100`)
     .all() as Array<{ id: string } & Record<string, unknown>>;
 
+  const usage = usageOfRuns(runs.map((r) => r.id));
   // A run whose result has arrived is done, even while its process is still winding down.
   const result = runs.map((r) => {
     const active = r['state'] === 'running' && activeIds.has(r.id);
     return {
       ...r,
       is_active: active,
-      usage: getRunUsage(r.id),
+      usage: usageIn(usage, r.id),
       // For a running agent, what it is doing now.
       last: active && typeof r['log_path'] === 'string' ? recentActivity(r['log_path'], 1).at(-1) ?? null : null,
     };
@@ -68,9 +69,9 @@ interface LaneRunRow {
   token_limit: number | null; log_path: string; title: string | null;
 }
 
-const laneRun = (r: LaneRunRow) => ({
+const laneRun = (r: LaneRunRow, usage: ReturnType<typeof usageOfRuns>) => ({
   runId: r.id, taskId: r.task_id, taskTitle: r.title, state: r.state, round: r.round,
-  startedAt: r.started_at, endedAt: r.ended_at, tokens: countedTokens(getRunUsage(r.id)), limit: r.token_limit,
+  startedAt: r.started_at, endedAt: r.ended_at, tokens: countedTokens(usageIn(usage, r.id)), limit: r.token_limit,
 });
 
 /** What a live run is doing now, in a few words, cleaned. */
@@ -90,10 +91,12 @@ agentsRouter.get('/roles', (_req, res) => {
   const lanes = LANE_ROLES.map((role) => {
     const roles = role === 'fryday' ? ['fryday', 'system'] : [role];
     const marks = roles.map(() => '?').join(', ');
-    const live = (db.prepare(`${select} WHERE r.role IN (${marks}) AND r.state = 'running' ORDER BY r.started_at`).all(...roles) as LaneRunRow[])
-      .filter((r) => active.has(r.id))
-      .map((r) => ({ ...laneRun(r), now: nowStep(r.log_path) }));
-    const recent = (db.prepare(`${select} WHERE r.role IN (${marks}) AND r.state != 'running' ORDER BY r.started_at DESC LIMIT 20`).all(...roles) as LaneRunRow[]).map(laneRun);
+    const liveRows = (db.prepare(`${select} WHERE r.role IN (${marks}) AND r.state = 'running' ORDER BY r.started_at`).all(...roles) as LaneRunRow[])
+      .filter((r) => active.has(r.id));
+    const recentRows = db.prepare(`${select} WHERE r.role IN (${marks}) AND r.state != 'running' ORDER BY r.started_at DESC LIMIT 20`).all(...roles) as LaneRunRow[];
+    const usage = usageOfRuns([...liveRows, ...recentRows].map((r) => r.id));
+    const live = liveRows.map((r) => ({ ...laneRun(r, usage), now: nowStep(r.log_path) }));
+    const recent = recentRows.map((r) => laneRun(r, usage));
     return { role, who: ACTOR_NAME[actorOfRole(role)], live, recent, scorecard: cards.get(role) ?? null };
   });
   res.json({ lanes });

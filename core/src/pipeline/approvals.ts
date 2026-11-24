@@ -72,6 +72,11 @@ export function latestApproval(taskId: string): ApprovalRow | undefined {
   return getDb().prepare('SELECT * FROM approvals WHERE task_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1').get(taskId) as ApprovalRow | undefined;
 }
 
+/** Tickets of every state, newest first: what was asked, and what the owner decided. */
+export function approvalHistory(limit: number): ApprovalRow[] {
+  return getDb().prepare('SELECT * FROM approvals ORDER BY requested_at DESC, rowid DESC LIMIT ?').all(limit) as ApprovalRow[];
+}
+
 export function pendingApprovals(): ApprovalRow[] {
   return getDb().prepare(`SELECT * FROM approvals WHERE state = 'pending' ORDER BY requested_at DESC`).all() as ApprovalRow[];
 }

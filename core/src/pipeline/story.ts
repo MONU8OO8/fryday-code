@@ -16,7 +16,7 @@ import { boardFacts, type BoardFacts } from './board.js';
 import { listQuestions, NO_ANSWER } from './questions.js';
 import { parsePlan } from './review.js';
 import { getRounds, roundCleared } from './rounds.js';
-import { getTask, taskMetadata, type TaskRow } from './taskState.js';
+import { getTask, taskMetadata, type Priority, type TaskRow } from './taskState.js';
 import { listMessages } from './thread.js';
 import { getWorkspaces } from './workspaces.js';
 import { loadJenkinsCredentials } from '../deploy/config.js';
@@ -690,13 +690,70 @@ function storedOutcome(taskId: string, state: string, flow: TaskFlow): TaskOutco
   });
 }
 
-/** Every task still open, and the `limit` most recently changed ones besides; initiatives after their sub-tasks. */
+export interface OverviewQuery {
+  /** Finished tasks per page. */
+  limit?: number;
+  /** updated_at of the last finished task already shown; given, only the next page of finished tasks comes back. */
+  cursor?: number;
+  project?: string;
+  origin?: 'owner' | 'bug';
+  priority?: Priority;
+  /** Words in the title, or a task id. */
+  q?: string;
+}
+
+export interface OverviewPage {
+  tasks: OverviewItem[];
+  /** Pass as `cursor` for the next page of finished tasks; null when there are no more. */
+  nextCursor: number | null;
+}
+
+function overviewFilter(q: OverviewQuery): { sql: string; params: Array<string | number> } {
+  const parts: string[] = [];
+  const params: Array<string | number> = [];
+  if (q.origin) { parts.push('origin = ?'); params.push(q.origin); }
+  if (q.priority) { parts.push('priority = ?'); params.push(q.priority); }
+  if (q.project) {
+    parts.push(`(EXISTS (SELECT 1 FROM task_workspaces w WHERE w.task_id = tasks.id AND w.repo_id = ?)
+      OR json_extract(metadata_json, '$.intake.repoId') = ? OR json_extract(metadata_json, '$.plannedProject') = ?)`);
+    params.push(q.project, q.project, q.project);
+  }
+  const words = q.q?.trim();
+  if (words) {
+    parts.push(`(id = ? COLLATE NOCASE OR title LIKE ? ESCAPE '\\')`);
+    params.push(words, `%${words.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  }
+  return { sql: parts.length ? ` AND ${parts.join(' AND ')}` : '', params };
+}
+
+/**
+ * Every open task that matches, and one page of finished ones (newest first); initiatives
+ * after their sub-tasks. With a cursor, only the next page of finished tasks.
+ */
+export function overviewPage(q: OverviewQuery = {}): OverviewPage {
+  const limit = Math.min(Math.max(q.limit ?? 30, 1), 100);
+  const { sql, params } = overviewFilter(q);
+  const db = getDb();
+  const open = q.cursor === undefined
+    ? db.prepare(`SELECT id FROM tasks WHERE state NOT IN ('deployed', 'failed')${sql} ORDER BY kind = 'initiative', updated_at DESC`).all(...params) as Array<{ id: string }>
+    : [];
+  const done = db.prepare(`
+    SELECT id, updated_at FROM tasks WHERE state IN ('deployed', 'failed')${sql}${q.cursor !== undefined ? ' AND updated_at < ?' : ''}
+    ORDER BY updated_at DESC LIMIT ?
+  `).all(...params, ...(q.cursor !== undefined ? [q.cursor] : []), limit + 1) as Array<{ id: string; updated_at: number }>;
+  const more = done.length > limit;
+  const page = done.slice(0, limit);
+  return { tasks: overviewOf([...open, ...page].map((r) => r.id)), nextCursor: more ? page.at(-1)!.updated_at : null };
+}
+
+/** Every task still open, and the `limit` most recently finished ones; initiatives after their sub-tasks. */
 export function tasksOverview(limit = 100): OverviewItem[] {
-  const rows = getDb().prepare(`
-    SELECT id FROM tasks
-    WHERE state NOT IN ('deployed', 'failed') OR id IN (SELECT id FROM tasks ORDER BY updated_at DESC LIMIT ?)
-    ORDER BY kind = 'initiative', updated_at DESC
-  `).all(limit) as Array<{ id: string }>;
+  return overviewPage({ limit }).tasks;
+}
+
+function overviewOf(ids: string[]): OverviewItem[] {
+  const kinds = new Map(ids.map((id) => [id, getTask(id)?.kind ?? 'task']));
+  const rows = [...ids].sort((a, b) => Number(kinds.get(a) === 'initiative') - Number(kinds.get(b) === 'initiative')).map((id) => ({ id }));
   const byId = new Map<string, OverviewItem>();
   const items = rows.flatMap(({ id }) => {
     // One task whose stored facts cannot be read must not take the whole list down.

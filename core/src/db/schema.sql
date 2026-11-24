@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state);
 CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at DESC);
+CREATE INDEX IF NOT EXISTS tasks_updated ON tasks(updated_at DESC); -- the overview and History order by it
 
 -- ─── Task dependencies (one task waits for another) ──────────────────────────
 -- start    task_id is not started until depends_on has passed its review
@@ -101,6 +102,9 @@ CREATE TABLE IF NOT EXISTS runs (
 
 CREATE INDEX IF NOT EXISTS runs_task ON runs(task_id);
 CREATE INDEX IF NOT EXISTS runs_state ON runs(state);
+CREATE INDEX IF NOT EXISTS runs_task_started ON runs(task_id, started_at);
+CREATE INDEX IF NOT EXISTS runs_role_state ON runs(role, state); -- the Agents page's lanes
+CREATE INDEX IF NOT EXISTS runs_started ON runs(started_at); -- usage per day and per role
 
 -- ─── Task workspaces (one git worktree per task and repo) ────────────────────
 CREATE TABLE IF NOT EXISTS task_workspaces (
@@ -158,6 +162,7 @@ CREATE TABLE IF NOT EXISTS usage_events (
 CREATE UNIQUE INDEX IF NOT EXISTS usage_msgid ON usage_events(message_id) WHERE message_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS usage_run ON usage_events(run_id);
 CREATE INDEX IF NOT EXISTS usage_task ON usage_events(task_id);
+CREATE INDEX IF NOT EXISTS usage_recorded ON usage_events(recorded_at);
 
 -- ─── Approval tickets ─────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS approvals (

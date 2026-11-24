@@ -11,11 +11,16 @@
  */
 
 import { Router, type Response } from 'express';
+import { z } from 'zod';
+import { invalid } from './respond.js';
 import { checkJenkins, DeployConfigError, jenkinsStatus, loadJenkinsCredentials, readCredentials, removeJenkinsCredentials, saveJenkinsCredentials } from '../deploy/config.js';
 import { JenkinsClient, JenkinsError } from '../deploy/jenkins.js';
 import { credentialsFromMcp, findJenkinsServer, FromMcpError } from '../deploy/fromMcp.js';
 
 export const deployRouter = Router();
+
+const JobBody = z.object({ job: z.string().trim().min(1, 'Name the job that deploys this project').max(200), branchParam: z.string().trim().max(100).optional() });
+const TestBody = z.object({ job: z.string().trim().max(200).optional() });
 
 function ownerOnly(res: Response): boolean {
   if (res.locals['authVia'] === 'cookie') return true;
@@ -55,9 +60,10 @@ deployRouter.post('/jenkins/job', async (req, res) => {
   if (!ownerOnly(res)) return;
   const creds = loadJenkinsCredentials();
   if (!creds) { res.status(409).json({ error: 'Jenkins is not set up' }); return; }
-  const name = typeof req.body?.job === 'string' ? req.body.job.trim() : '';
-  const branchParam = typeof req.body?.branchParam === 'string' && req.body.branchParam.trim() ? req.body.branchParam.trim() : 'BRANCH';
-  if (!name) { res.status(400).json({ error: 'Name the job that deploys this project' }); return; }
+  const body = JobBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error, body.error.issues[0]?.message); return; }
+  const name = body.data.job;
+  const branchParam = body.data.branchParam || 'BRANCH';
   try {
     res.json(await checkJenkins(creds, { name, branchParam }));
   } catch (err) {
@@ -89,7 +95,9 @@ deployRouter.post('/jenkins/mcp', async (_req, res) => {
 deployRouter.post('/jenkins/test', async (req, res) => {
   const creds = loadJenkinsCredentials();
   if (!creds) { res.status(409).json({ error: 'Jenkins is not set up' }); return; }
-  const job = typeof req.body?.job === 'string' && req.body.job.trim() ? req.body.job.trim() : null;
+  const body = TestBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error, 'job must be the name of a Jenkins job'); return; }
+  const job = body.data.job || null;
   try {
     const client = new JenkinsClient(creds);
     const user = await client.whoAmI();

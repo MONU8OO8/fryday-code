@@ -12,7 +12,7 @@ import { getDb } from '../db/db.js';
 import { getRepo } from '../registry/registry.js';
 import { getTask, taskTokenLimit } from './taskState.js';
 import { getRounds, type Round } from './rounds.js';
-import { countedTokens, getRunUsage, type RunUsageSummary } from '../runner/usage.js';
+import { countedTokens, usageIn, usageOfTaskRuns, type RunUsageSummary } from '../runner/usage.js';
 import { parseRunProfile } from '../verify/profile.js';
 import { verdictPasses } from './review.js';
 import { isBlocking } from './checks.js';
@@ -309,11 +309,8 @@ export function taskFlow(taskId: string): TaskFlow | null {
     ?? (() => { try { return (JSON.parse(task.metadata_json ?? '{}') as { intake?: { repoId?: string } }).intake?.repoId ?? null; } catch { return null; } })();
   const repo = repoId ? getRepo(repoId) : undefined;
   const profile = parseRunProfile(repo?.runProfile ?? null);
-  const usage = new Map<string, RunUsageSummary>();
-  const usageOf = (runId: string) => {
-    if (!usage.has(runId)) usage.set(runId, getRunUsage(runId));
-    return usage.get(runId)!;
-  };
+  const usage = usageOfTaskRuns(taskId); // every run's usage in one query
+  const usageOf = (runId: string): RunUsageSummary => usageIn(usage, runId);
   const used = runs.reduce((sum, r) => sum + countedTokens(usageOf(r.id)), 0);
   return buildFlow({
     taskState: task.state,

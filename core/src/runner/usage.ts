@@ -124,12 +124,10 @@ export function getRunUsage(runId: string): RunUsageSummary {
   return sumRuns('u.run_id = ?', runId);
 }
 
-/**
- * Sum usage over a set of runs. Per run, the result event is used when it carries
- * tokens; otherwise the assistant events seen so far are summed. Cost always comes
- * from the result event.
- */
-function sumRuns(whereSql: string, param: string | number): RunUsageSummary {
+const zeroUsage = (): RunUsageSummary => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 });
+
+/** Usage of each run matching the condition, in one query. A run with no usage yet is absent. */
+function runUsageMap(whereSql: string, ...params: Array<string | number>): Map<string, RunUsageSummary> {
   const rows = getDb().prepare(`
     SELECT u.run_id,
       SUM(CASE WHEN u.event_type = 'result' THEN 1 ELSE 0 END) as has_result,
@@ -145,18 +143,53 @@ function sumRuns(whereSql: string, param: string | number): RunUsageSummary {
     FROM usage_events u JOIN runs r ON r.id = u.run_id
     WHERE ${whereSql}
     GROUP BY u.run_id
-  `).all(param) as Array<Record<string, number>>;
-
-  const total: RunUsageSummary = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
+  `).all(...params) as Array<Record<string, number> & { run_id: string }>;
+  const out = new Map<string, RunUsageSummary>();
   for (const r of rows) {
     const hasResult = Boolean(r['has_result']);
-    const resultTokens = (r['ri'] ?? 0) + (r['ro'] ?? 0) + (r['rcr'] ?? 0) + (r['rcw'] ?? 0);
-    const fromResult = hasResult && resultTokens > 0;
-    total.inputTokens += (fromResult ? r['ri'] : r['ai']) ?? 0;
-    total.outputTokens += (fromResult ? r['ro'] : r['ao']) ?? 0;
-    total.cacheReadTokens += (fromResult ? r['rcr'] : r['acr']) ?? 0;
-    total.cacheWriteTokens += (fromResult ? r['rcw'] : r['acw']) ?? 0;
-    total.costUsd += hasResult ? r['rc'] ?? 0 : 0;
+    const fromResult = hasResult && (r['ri'] ?? 0) + (r['ro'] ?? 0) + (r['rcr'] ?? 0) + (r['rcw'] ?? 0) > 0;
+    out.set(r.run_id, {
+      inputTokens: (fromResult ? r['ri'] : r['ai']) ?? 0,
+      outputTokens: (fromResult ? r['ro'] : r['ao']) ?? 0,
+      cacheReadTokens: (fromResult ? r['rcr'] : r['acr']) ?? 0,
+      cacheWriteTokens: (fromResult ? r['rcw'] : r['acw']) ?? 0,
+      costUsd: hasResult ? r['rc'] ?? 0 : 0,
+    });
+  }
+  return out;
+}
+
+/** Usage of each of a task's runs, in one query. */
+export function usageOfTaskRuns(taskId: string): Map<string, RunUsageSummary> {
+  return runUsageMap('r.task_id = ?', taskId);
+}
+
+/** Usage of each of these runs, in one query (chunked under SQLite's parameter limit). */
+export function usageOfRuns(runIds: string[]): Map<string, RunUsageSummary> {
+  const out = new Map<string, RunUsageSummary>();
+  for (let i = 0; i < runIds.length; i += 500) {
+    const chunk = runIds.slice(i, i + 500);
+    for (const [id, u] of runUsageMap(`u.run_id IN (${chunk.map(() => '?').join(', ')})`, ...chunk)) out.set(id, u);
+  }
+  return out;
+}
+
+/** A run's usage from a map, zero when it has none yet. */
+export const usageIn = (map: Map<string, RunUsageSummary>, runId: string): RunUsageSummary => map.get(runId) ?? zeroUsage();
+
+/**
+ * Sum usage over a set of runs. Per run, the result event is used when it carries
+ * tokens; otherwise the assistant events seen so far are summed. Cost always comes
+ * from the result event.
+ */
+function sumRuns(whereSql: string, param: string | number): RunUsageSummary {
+  const total = zeroUsage();
+  for (const u of runUsageMap(whereSql, param).values()) {
+    total.inputTokens += u.inputTokens;
+    total.outputTokens += u.outputTokens;
+    total.cacheReadTokens += u.cacheReadTokens;
+    total.cacheWriteTokens += u.cacheWriteTokens;
+    total.costUsd += u.costUsd;
   }
   return total;
 }
@@ -184,8 +217,9 @@ export interface RoleUsage extends RunUsageSummary {
 export function getUsageByRole(sinceMs: number): RoleUsage[] {
   const runs = getDb().prepare('SELECT id, role, state, model FROM runs WHERE started_at >= ?').all(sinceMs) as Array<{ id: string; role: string; state: string; model: string | null }>;
   const byRole = new Map<string, RoleUsage & { models: Map<string, number> }>();
+  const usage = runUsageMap('r.started_at >= ?', sinceMs);
   for (const run of runs) {
-    const u = getRunUsage(run.id);
+    const u = usageIn(usage, run.id);
     const entry = byRole.get(run.role) ?? { role: run.role, runs: 0, budgetStops: 0, model: null, models: new Map(), inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
     entry.runs++;
     if (run.state === 'budget') entry.budgetStops++;
@@ -200,4 +234,45 @@ export function getUsageByRole(sinceMs: number): RoleUsage[] {
   return [...byRole.values()]
     .map(({ models, ...rest }) => ({ ...rest, model: [...models.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null }))
     .sort((a, b) => countedTokens(b) - countedTokens(a));
+}
+
+export interface UsageDay {
+  /** Local date, YYYY-MM-DD. */
+  day: string;
+  /** Counted tokens (input + output + cache writes) of runs started that day. */
+  counted: number;
+  /** Context reused from the cache that day: shown apart, never counted. */
+  reused: number;
+  byRole: Record<string, number>;
+}
+
+const localDay = (ms: number): string => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** Tokens per local day for the last `days` days, oldest first, with a row for every day (zero when idle). No money. */
+export function usageSeries(days: number, now = Date.now()): UsageDay[] {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - (days - 1));
+  const since = start.getTime();
+  const series = new Map<string, UsageDay>();
+  for (let i = 0; i < days; i++) {
+    const d = new Date(since);
+    d.setDate(d.getDate() + i);
+    series.set(localDay(d.getTime()), { day: localDay(d.getTime()), counted: 0, reused: 0, byRole: {} });
+  }
+  const runs = getDb().prepare('SELECT id, role, started_at FROM runs WHERE started_at >= ?').all(since) as Array<{ id: string; role: string; started_at: number }>;
+  const usage = runUsageMap('r.started_at >= ?', since);
+  for (const run of runs) {
+    const entry = series.get(localDay(run.started_at));
+    if (!entry) continue;
+    const u = usageIn(usage, run.id);
+    const counted = countedTokens(u);
+    entry.counted += counted;
+    entry.reused += u.cacheReadTokens;
+    entry.byRole[run.role] = (entry.byRole[run.role] ?? 0) + counted;
+  }
+  return [...series.values()];
 }

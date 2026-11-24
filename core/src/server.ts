@@ -47,6 +47,7 @@ import { authorize, checkLocal, hasUiSession, uiSessionCookie, LaunchCodes, CORE
 import { importSeedIfEmpty } from './registry/registry.js';
 import { registerLearning } from './learning/retro.js';
 import { browserHost } from './platform.js';
+import { errorEnvelope } from './api/respond.js';
 
 // ─── Bootstrap ────────────────────────────────────────────────────────────────
 const cfg = loadConfig();
@@ -73,6 +74,7 @@ const app = express();
 const VERSION = (JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
+app.use(errorEnvelope); // every error leaves in one shape (api/respond.ts)
 app.use(express.json({ limit: '2mb' }));
 
 function header(req: Request, name: string): string | undefined {

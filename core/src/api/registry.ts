@@ -17,6 +17,8 @@ import { forgetProject, refreshProject } from '../knowledge/graph.js';
 import { listRepos, getRepo, overrideRepo, setVerified, saveProject, removeProject, ProjectError } from '../registry/registry.js';
 import { detectProject, cloneRepository, DetectError } from '../registry/detect.js';
 import { getConfig } from '../config.js';
+import { emitOnChange } from './events.js';
+import { invalid } from './respond.js';
 
 export const registryRouter = Router();
 
@@ -49,15 +51,23 @@ function respond(res: import('express').Response, work: () => unknown, okStatus 
   }
 }
 
+// Every saved change to a project is pushed to open pages; detect and clone only suggest.
+registryRouter.use(emitOnChange('projects_updated', [/^\/detect$/, /^\/clone$/]));
+
+const PathBody = z.object({ path: z.string().trim().min(1, 'Give the project folder').max(4096) });
+const UrlBody = z.object({ url: z.string().trim().min(1, 'Give the Git address').max(2048) });
+const VerifyBody = z.object({ verified: z.boolean().optional() });
+
 registryRouter.get('/', (_req, res) => {
   res.json({ repos: listRepos() });
 });
 
 // Suggestions only: nothing is saved by these two.
 registryRouter.post('/detect', (req, res) => {
-  const given = typeof req.body?.path === 'string' ? req.body.path : '';
+  const body = PathBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error, body.error.issues[0]?.message); return; }
   try {
-    res.json(detectProject(given));
+    res.json(detectProject(body.data.path));
   } catch (err) {
     if (!(err instanceof DetectError)) throw err;
     res.status(400).json({ error: err.message });
@@ -65,9 +75,10 @@ registryRouter.post('/detect', (req, res) => {
 });
 
 registryRouter.post('/clone', async (req, res) => {
-  const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  const body = UrlBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error, body.error.issues[0]?.message); return; }
   try {
-    const clone = await cloneRepository(url, getConfig().reposDir);
+    const clone = await cloneRepository(body.data.url, getConfig().reposDir);
     res.status(201).json(detectProject(clone));
   } catch (err) {
     if (!(err instanceof DetectError)) throw err;
@@ -99,7 +110,9 @@ registryRouter.patch('/:id', (req, res) => {
 
 registryRouter.post('/:id/verify', (req, res) => {
   if (!getRepo(req.params['id'])) { res.status(404).json({ error: 'Project not found' }); return; }
-  respond(res, () => setVerified(req.params['id'], req.body?.verified !== false));
+  const body = VerifyBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error, 'verified must be true or false'); return; }
+  respond(res, () => setVerified(req.params['id'], body.data.verified !== false));
 });
 
 registryRouter.delete('/:id', (req, res) => {

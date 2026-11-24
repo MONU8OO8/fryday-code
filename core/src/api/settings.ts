@@ -5,6 +5,7 @@
  */
 
 import { Router } from 'express';
+import { sseEmit } from './events.js';
 import { getSettings, updateSettings, defaultSettings, SettingsError, MODELS, EFFORTS, ROLES, CURSOR_ROLES } from '../settings.js';
 
 export const settingsRouter = Router();
@@ -25,7 +26,9 @@ settingsRouter.get('/', (_req, res) => {
 
 settingsRouter.put('/', (req, res) => {
   try {
-    res.json({ settings: updateSettings(req.body) });
+    const settings = updateSettings(req.body);
+    sseEmit({ type: 'settings_updated' });
+    res.json({ settings });
   } catch (err) {
     if (!(err instanceof SettingsError)) throw err;
     res.status(400).json({ error: err.message });

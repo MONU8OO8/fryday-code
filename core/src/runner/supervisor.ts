@@ -385,6 +385,8 @@ function finalize(runId: string, startError: string | null): void {
     error: row?.error_msg ?? null,
   };
   sseEmit({ type: 'run_exit', ...exit });
+  // A run's usage is final now: pages that show tokens load them again.
+  sseEmit({ type: 'usage_updated', taskId: exit.taskId ?? undefined });
   for (const listener of exitListeners) {
     try {
       listener(exit);

@@ -28,6 +28,7 @@ import { createTask, getTask, taskMetadata, setTaskNote, type TaskRow } from './
 import { addDependency } from './taskLinks.js';
 import { addMessage } from './thread.js';
 import type { CheckResult } from './checks.js';
+import { sseEmit } from '../api/events.js';
 
 export type BugSource = 'check' | 'api_tester' | 'ui_tester';
 
@@ -117,6 +118,7 @@ export function fileBug(report: BugReport): FileResult {
     try { addDependency(task.id, meta.foundIn.taskId, 'link'); } catch { /* the link is a help, not a need */ }
     addMessage(meta.foundIn.taskId, 'fryday', 'reply',
       `I filed ${task.id} for a problem ${SOURCE_NAME[meta.source]} found that this task did not cause: ${meta.title}.${settings.autoStart ? ' The team will pick it up when a slot is free; you still approve anything that is pushed.' : ' Start it from the board when you want it fixed.'}`);
+    sseEmit({ type: 'bugs_updated', taskId: task.id });
     return { filed: true, taskId: task.id };
   } catch (err) {
     console.warn(`[fryday-core] could not file a bug from ${report.foundIn.taskId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -167,4 +169,5 @@ export function markReproduced(taskId: string, result: 'yes' | 'no', note: strin
   const meta = taskMetadata(task);
   getDb().prepare('UPDATE tasks SET metadata_json = ? WHERE id = ?').run(JSON.stringify({ ...meta, bug: { ...bug, reproduced: result } }), taskId);
   setTaskNote(taskId, note);
+  sseEmit({ type: 'bugs_updated', taskId });
 }
