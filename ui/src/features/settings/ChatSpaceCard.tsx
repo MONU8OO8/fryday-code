@@ -5,10 +5,11 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { MessageCircle } from 'lucide-react';
-import { useCoreApi } from '../hooks/useSse';
-import { Button, Card, Field } from '../ui';
+import { useCoreApi } from '../../hooks/useSse';
+import { Button, Card, Field, askConfirm } from '../../ui';
 import ConnectionHead from './ConnectionHead';
 import ChatReadingCard from './ChatReadingCard';
+import { errorText } from '../../data/apiError';
 
 interface ChatStatus {
   configured: boolean;
@@ -17,14 +18,6 @@ interface ChatStatus {
   lastError: string | null;
 }
 
-function message(err: unknown): string {
-  const text = String(err instanceof Error ? err.message : err);
-  try {
-    return (JSON.parse(text) as { error?: string }).error ?? text;
-  } catch {
-    return text;
-  }
-}
 
 export default function ChatSpaceCard() {
   const [status, setStatus] = useState<ChatStatus | null>(null);
@@ -34,7 +27,7 @@ export default function ChatSpaceCard() {
   const [info, setInfo] = useState('');
   const api = useCoreApi();
 
-  useEffect(() => { api.get('/notifications').then((d) => setStatus(d.chat)).catch((err) => setError(message(err))); }, []);
+  useEffect(() => { api.get('/notifications').then((d) => setStatus(d.chat)).catch((err) => setError(errorText(err))); }, []);
 
   const run = async (work: () => Promise<{ chat: ChatStatus; delivered?: boolean }>, done: (r: { delivered?: boolean }) => string) => {
     setBusy(true);
@@ -45,7 +38,7 @@ export default function ChatSpaceCard() {
       setStatus(result.chat);
       setInfo(done(result));
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -60,17 +53,17 @@ export default function ChatSpaceCard() {
 
   return (
     <div className="space-y-3">
-    <Card className={state === 'warn' ? 'border-hud-amber/50' : undefined}>
+    <Card className={state === 'warn' ? 'border-warn/50' : undefined}>
       <ConnectionHead icon={<MessageCircle className="h-4 w-4" />} title="Chat space" optional
         tone={state === 'ok' ? 'ok' : state === 'warn' ? 'warn' : 'neutral'}
         state={state === 'ok' ? 'Set up' : state === 'warn' ? 'Last message failed' : 'Not set up'} />
-      <p className="mt-2 text-sm text-hud-bright">
+      <p className="mt-2 text-sm text-fg">
         {status?.configured
           ? `Posting to ${status.space}.${status.lastSentAt ? ` Last message delivered ${new Date(status.lastSentAt).toLocaleTimeString()}.` : ''}`
           : 'Questions, approvals that are waiting and results can be posted to a Google Chat space, one thread per task.'}
       </p>
-      {status?.lastError && <p className="text-sm text-hud-amber">{status.lastError}</p>}
-      <p className="mt-1 text-xs text-hud-dim">
+      {status?.lastError && <p className="text-sm text-warn">{status.lastError}</p>}
+      <p className="mt-1 text-xs text-muted">
         Messages carry the task title, the question or the decision, and the project name. To answer and approve there too, set up reading the space below.
       </p>
 
@@ -86,17 +79,17 @@ export default function ChatSpaceCard() {
               Send a test
             </Button>
             <Button variant="ghost" disabled={busy}
-              onClick={() => { if (window.confirm('Stop posting to this Chat space?')) void run(() => api.del('/notifications/chat'), () => 'Removed.'); }}>
+              onClick={async () => { if (await askConfirm('Stop posting to this Chat space?')) void run(() => api.del('/notifications/chat'), () => 'Removed.'); }}>
               Remove
             </Button>
           </>
         )}
       </form>
-      <p className="mt-2 text-xs text-hud-dim">
+      <p className="mt-2 text-xs text-muted">
         The address is a secret: it is kept in a file only you can read, is not shown again, and no agent can read it.
       </p>
-      {info && <p role="status" className="mt-1 text-xs text-hud-green">{info}</p>}
-      {error && <p role="alert" className="mt-1 text-sm text-hud-red">{error}</p>}
+      {info && <p role="status" className="mt-1 text-xs text-ok">{info}</p>}
+      {error && <p role="alert" className="mt-1 text-sm text-danger">{error}</p>}
     </Card>
     <ChatReadingCard webhookSet={Boolean(status?.configured)} />
     </div>

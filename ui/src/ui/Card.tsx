@@ -13,8 +13,8 @@ const PAD: Record<CardPadding, string> = { none: '', sm: 'p-3', md: 'p-5', lg: '
 /** Classes of a card; `selected` adds the accent ring used for the open item of a list. */
 export function cardClass(padding: CardPadding = 'md', selected = false): string {
   return clsx(
-    'rounded-2xl border bg-hud-surface shadow-card',
-    selected ? 'border-hud-cyan ring-4 ring-hud-cyan/15' : 'border-hud-border',
+    'rounded-card border bg-surface shadow-card',
+    selected ? 'border-accent ring-4 ring-accent/15' : 'border-line',
     PAD[padding],
   );
 }

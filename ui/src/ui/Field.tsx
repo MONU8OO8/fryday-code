@@ -16,9 +16,9 @@ import clsx from 'clsx';
 /** Classes of a text input, select or textarea in the Studio look. */
 export function controlClass(invalid = false): string {
   return clsx(
-    'w-full rounded-xl border bg-hud-surface px-3 py-2 text-sm text-hud-bright placeholder:text-hud-dim/80',
+    'w-full rounded-control border bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/80',
     'transition-shadow focus:outline-none focus:ring-4 disabled:opacity-50 disabled:cursor-not-allowed',
-    invalid ? 'border-hud-red focus:ring-hud-red/15' : 'border-hud-border focus:border-hud-cyan focus:ring-hud-cyan/15',
+    invalid ? 'border-danger focus:ring-danger/15' : 'border-line focus:border-accent focus:ring-accent/15',
   );
 }
 
@@ -62,10 +62,10 @@ export default function Field(props: FieldProps) {
 
   return (
     <div className={wrapperClassName}>
-      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'block text-sm font-medium text-hud-bright mb-1.5'}>{label}</label>
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'block text-sm font-medium text-fg mb-1.5'}>{label}</label>
       {control}
-      {hint && <p id={hintId} className="mt-1.5 text-xs text-hud-dim">{hint}</p>}
-      {error && <p id={errorId} className="mt-1.5 text-xs text-hud-red">{error}</p>}
+      {hint && <p id={hintId} className="mt-1.5 text-xs text-muted">{hint}</p>}
+      {error && <p id={errorId} className="mt-1.5 text-xs text-danger">{error}</p>}
     </div>
   );
 }

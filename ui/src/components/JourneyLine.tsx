@@ -10,16 +10,16 @@ import type { Journey, StopState } from '../storyTypes';
 import { STOPS, fixedTimes } from '../plain';
 
 const DOT: Record<StopState, string> = {
-  done: 'bg-hud-green/15',
-  active: 'bg-hud-cyan/15 ring-2 ring-hud-cyan jr-pulse',
-  waiting: 'bg-hud-amber/15 ring-2 ring-hud-amber jr-pulse-amber',
-  failed: 'bg-hud-amber/10 ring-1 ring-hud-amber/60',
-  skipped: 'bg-hud-border/40 opacity-40',
-  idle: 'bg-hud-border/60 opacity-60',
+  done: 'bg-ok/15',
+  active: 'bg-accent/15 ring-2 ring-accent jr-pulse',
+  waiting: 'bg-warn/15 ring-2 ring-warn jr-pulse-amber',
+  failed: 'bg-warn/10 ring-1 ring-warn/60',
+  skipped: 'bg-line/40 opacity-40',
+  idle: 'bg-line/60 opacity-60',
 };
 const SEG: Record<StopState, string> = {
-  done: 'bg-hud-green', active: 'bg-hud-cyan jr-blink', waiting: 'bg-hud-amber jr-blink',
-  failed: 'bg-hud-amber/60', skipped: 'bg-hud-border/50', idle: 'bg-hud-border',
+  done: 'bg-ok', active: 'bg-accent jr-blink', waiting: 'bg-warn jr-blink',
+  failed: 'bg-warn/60', skipped: 'bg-line/50', idle: 'bg-line',
 };
 
 /** Index of the stop the marker sits at: the current one, else the last one done. */
@@ -67,11 +67,11 @@ export default function JourneyLine({ journey, compact = false }: { journey: Jou
   return (
     // The stops start 20px down, leaving room for the marker above them; the line runs through their centres (42px).
     <div className="relative px-5 pt-5 pb-10" role="img" aria-label={label(journey)}>
-      <div className="absolute top-[40px] h-1 rounded-full bg-hud-border" style={{ left: along(0), right: '3.25rem' }} />
-      <div className="absolute top-[40px] h-1 rounded-full bg-gradient-to-r from-hud-green to-hud-cyan transition-[width] duration-700 motion-reduce:transition-none"
+      <div className="absolute top-[40px] h-1 rounded-full bg-line" style={{ left: along(0), right: '3.25rem' }} />
+      <div className="absolute top-[40px] h-1 rounded-full bg-gradient-to-r from-ok to-accent transition-[width] duration-700 motion-reduce:transition-none"
         style={{ left: along(0), width: `calc((100% - 6.5rem) * ${f})` }} />
       {journey.current && (
-        <div className="jr-token absolute top-[4px] w-3 h-3 -ml-1.5 rounded-full bg-amber-400 ring-2 ring-hud-surface shadow z-10" style={{ left: along(f) }} />
+        <div className="jr-token absolute top-[4px] w-3 h-3 -ml-1.5 rounded-full bg-amber-400 ring-2 ring-surface shadow z-10" style={{ left: along(f) }} />
       )}
       <div className="relative flex justify-between">
         {STOPS.map((stop, i) => {
@@ -80,14 +80,14 @@ export default function JourneyLine({ journey, compact = false }: { journey: Jou
           return (
             <div key={stop.id} className="flex flex-col items-center w-16">
               <div className={clsx('w-11 h-11 rounded-full flex items-center justify-center text-xl', DOT[s.state], burst && stop.id === 'live' && 'jr-burst')}>{stop.icon}</div>
-              <span className={clsx('mt-1 text-xs', here ? 'text-hud-bright font-semibold' : 'text-hud-dim')}>{stop.name}</span>
+              <span className={clsx('mt-1 text-xs', here ? 'text-fg font-semibold' : 'text-muted')}>{stop.name}</span>
             </div>
           );
         })}
       </div>
       {journey.sendbacks > 0 && (
-        <div className="absolute top-[84px] h-5 border-2 border-t-0 border-dashed border-hud-amber/70 rounded-b-2xl" style={{ left: along(0.4), width: 'calc((100% - 6.5rem) * 0.2)' }}>
-          <span className="absolute -bottom-5 inset-x-0 text-center text-[11px] text-hud-amber whitespace-nowrap">{fixedTimes(journey.sendbacks)}</span>
+        <div className="absolute top-[84px] h-5 border-2 border-t-0 border-dashed border-warn/70 rounded-b-2xl" style={{ left: along(0.4), width: 'calc((100% - 6.5rem) * 0.2)' }}>
+          <span className="absolute -bottom-5 inset-x-0 text-center text-micro text-warn whitespace-nowrap">{fixedTimes(journey.sendbacks)}</span>
         </div>
       )}
     </div>

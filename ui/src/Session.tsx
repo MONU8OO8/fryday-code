@@ -82,10 +82,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
   };
 
   if (state === 'ready') return <>{children}</>;
-  if (state === 'checking') return <div className="h-screen bg-hud-bg" />;
+  if (state === 'checking') return <div className="h-screen bg-canvas" />;
 
   return (
-    <main className="min-h-screen bg-hud-bg text-hud-bright flex items-center justify-center p-6">
+    <main className="min-h-screen bg-canvas text-fg flex items-center justify-center p-6">
       <div className="w-full max-w-md">
         <div className="flex justify-center mb-6"><Logo size={36} /></div>
         <form onSubmit={submit} className={cardClass('lg')}>
@@ -99,7 +99,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
             onChange={(e) => { setCode(e.target.value); setError(''); }}
             placeholder="Launch link or code"
             className="font-mono"
-            hint={<>For a new link, run <code className="text-hud-bright">npx fryday-code open</code>, or <code className="text-hud-bright">npm run open</code> in your FryDay Code folder.</>}
+            hint={<>For a new link, run <code className="text-fg">npx fryday-code open</code>, or <code className="text-fg">npm run open</code> in your FryDay Code folder.</>}
             error={error || undefined}
           />
           <Button type="submit" size="lg" block className="mt-5" disabled={!code.trim() || busy}

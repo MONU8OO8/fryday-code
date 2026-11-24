@@ -7,9 +7,10 @@ import { useState, useEffect, type FormEvent } from 'react';
 import { GitBranch, Plus, Pencil, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useCoreApi } from '../hooks/useSse';
-import RunProfileFields, { describeRunProfile, type RunProfile } from './RunProfileFields';
-import { Button, Badge, Card, EmptyState, Field, PageHeader } from '../ui';
-import DeployerFields, { describeDeployer, type Deployer } from './DeployerFields';
+import RunProfileFields, { describeRunProfile, type RunProfile } from '../features/settings/RunProfileFields';
+import { Button, Badge, Card, EmptyState, Field, PageHeader, askConfirm } from '../ui';
+import DeployerFields, { describeDeployer, type Deployer } from '../features/settings/DeployerFields';
+import { errorText } from '../data/apiError';
 
 interface Project {
   id: string;
@@ -34,15 +35,6 @@ interface Detection {
   problems: string[];
 }
 
-function message(err: unknown): string {
-  const text = String(err instanceof Error ? err.message : err);
-  try {
-    const body = JSON.parse(text) as { error?: string; issues?: string[] };
-    return [body.error, ...(body.issues ?? [])].filter(Boolean).join(' — ') || text;
-  } catch {
-    return text;
-  }
-}
 
 /** The facts of one project, editable. Used for a new project and for an existing one. */
 function ProjectForm({ initial, isNew, onSave, onCancel }: {
@@ -64,7 +56,7 @@ function ProjectForm({ initial, isNew, onSave, onCancel }: {
     try {
       await onSave(p);
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -94,11 +86,11 @@ function ProjectForm({ initial, isNew, onSave, onCancel }: {
       </div>
       <RunProfileFields value={p.runProfile ?? null} onChange={(runProfile) => set({ runProfile })} />
       <DeployerFields kind={p.deployer} value={p.deployerConfig} hasStaging={Boolean(p.stgBranch)} onChange={(deployer, deployerConfig) => set({ deployer, deployerConfig })} />
-      <label className="flex items-start gap-2 text-sm text-hud-bright">
-        <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-hud-cyan" checked={p.verified} onChange={(e) => set({ verified: e.target.checked })} />
-        <span>I have checked these facts. <span className="text-hud-dim">Tasks only start on projects you have confirmed.</span></span>
+      <label className="flex items-start gap-2 text-sm text-fg">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-accent" checked={p.verified} onChange={(e) => set({ verified: e.target.checked })} />
+        <span>I have checked these facts. <span className="text-muted">Tasks only start on projects you have confirmed.</span></span>
       </label>
-      {error && <p role="alert" className="text-sm text-hud-red">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>{busy ? 'Saving…' : isNew ? 'Add project' : 'Save'}</Button>
         <Button variant="secondary" onClick={onCancel}>Cancel</Button>
@@ -124,17 +116,17 @@ function AddProject({ onAdded, onClose }: { onAdded: () => void; onClose: () => 
     try {
       setFound(source === 'folder' ? await api.post('/projects/detect', { path: value.trim() }) : await api.post('/projects/clone', { url: value.trim() }));
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Card className="mb-4 border-hud-cyan/40">
+    <Card className="mb-4 border-accent/40">
       <div className="mb-3 flex items-center">
-        <h2 className="text-sm font-semibold text-hud-bright">Add a project</h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded-lg p-1 text-hud-dim hover:text-hud-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60"><X className="h-4 w-4" aria-hidden /></button>
+        <h2 className="text-sm font-semibold text-fg">Add a project</h2>
+        <button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded-lg p-1 text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"><X className="h-4 w-4" aria-hidden /></button>
       </div>
 
       {!found && (
@@ -142,8 +134,8 @@ function AddProject({ onAdded, onClose }: { onAdded: () => void; onClose: () => 
           <div className="inline-flex text-sm" role="group" aria-label="Where the project is">
             {(['folder', 'url'] as const).map((s) => (
               <button key={s} type="button" onClick={() => { setSource(s); setError(''); }} aria-pressed={source === s}
-                className={clsx('border px-3 py-1.5 first:rounded-l-lg last:rounded-r-lg last:border-l-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60',
-                  source === s ? 'border-hud-cyan bg-hud-cyan/10 font-semibold text-hud-cyan' : 'border-hud-border text-hud-dim hover:text-hud-bright')}>
+                className={clsx('border px-3 py-1.5 first:rounded-l-lg last:rounded-r-lg last:border-l-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+                  source === s ? 'border-accent bg-accent/10 font-semibold text-accent' : 'border-line text-muted hover:text-fg')}>
                 {s === 'folder' ? 'A folder on this computer' : 'A Git URL'}
               </button>
             ))}
@@ -163,12 +155,12 @@ function AddProject({ onAdded, onClose }: { onAdded: () => void; onClose: () => 
       {found && (
         <>
           {found.problems.length > 0 && (
-            <div role="alert" className="mb-3 space-y-1 rounded-xl border border-hud-red/40 p-3 text-sm text-hud-red">
+            <div role="alert" className="mb-3 space-y-1 rounded-xl border border-danger/40 p-3 text-sm text-danger">
               {found.problems.map((x) => <div key={x}>{x}</div>)}
             </div>
           )}
-          <div className="mb-4 space-y-1 rounded-xl border border-hud-border p-3 text-sm text-hud-dim">
-            <div className="font-semibold text-hud-bright">What FryDay found</div>
+          <div className="mb-4 space-y-1 rounded-xl border border-line p-3 text-sm text-muted">
+            <div className="font-semibold text-fg">What FryDay found</div>
             {found.notes.map((x) => <div key={x}>{x}</div>)}
           </div>
           <ProjectForm initial={found.facts} isNew onCancel={onClose}
@@ -208,7 +200,7 @@ export default function ReposView() {
       }
       setReads(map);
     }).catch(() => {});
-    return api.get('/projects').then((d) => setProjects(d.repos ?? [])).catch((err) => setError(message(err)));
+    return api.get('/projects').then((d) => setProjects(d.repos ?? [])).catch((err) => setError(errorText(err)));
   };
   useEffect(() => { void refresh(); }, []);
 
@@ -218,11 +210,11 @@ export default function ReposView() {
       await work();
       await refresh();
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     }
   };
-  const remove = (p: Project) => {
-    if (!window.confirm(`Remove ${p.name} from FryDay Code?\n\nYour clone at ${p.localPath} is not touched.`)) return;
+  const remove = async (p: Project) => {
+    if (!await askConfirm(`Remove ${p.name} from FryDay Code?\n\nYour clone at ${p.localPath} is not touched.`)) return;
     void act(() => api.del(`/projects/${p.id}`));
   };
 
@@ -232,7 +224,7 @@ export default function ReposView() {
         subtitle={`${projects.filter((r) => r.verified).length} of ${projects.length} confirmed. The code FryDay Code may work on.`}
         actions={!adding && <Button icon={<Plus className="h-4 w-4" aria-hidden />} onClick={() => setAdding(true)}>Add project</Button>} />
 
-      {error && <p role="alert" className="text-sm text-hud-red">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {adding && <AddProject onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void refresh(); }} />}
       {projects.length === 0 && !adding && (
         <Card><EmptyState icon={<GitBranch className="h-5 w-5" />} title="No projects yet" text="Add a repository to give FryDay Code something to work on."
@@ -241,7 +233,7 @@ export default function ReposView() {
 
       <div className="space-y-3">
         {projects.map((p) => (
-          <Card key={p.id} padding="sm" className={clsx('p-4', !p.verified && 'border-hud-amber/50')}>
+          <Card key={p.id} padding="sm" className={clsx('p-4', !p.verified && 'border-warn/50')}>
             {editing === p.id ? (
               <ProjectForm initial={p} isNew={false} onCancel={() => setEditing(null)}
                 onSave={async (next) => { const { id: _id, ...facts } = strip(next); await api.patch(`/projects/${p.id}`, facts); setEditing(null); await refresh(); }} />
@@ -249,30 +241,30 @@ export default function ReposView() {
               <div className="flex flex-wrap items-start gap-3 text-sm">
                 <div className="min-w-0 flex-1">
                   <div className="mb-1.5 flex items-center gap-2">
-                    <h2 className="font-semibold text-hud-bright">{p.name}</h2>
+                    <h2 className="font-semibold text-fg">{p.name}</h2>
                     <Badge tone={p.verified ? 'ok' : 'warn'} dot>{p.verified ? 'Confirmed' : 'Not confirmed yet'}</Badge>
                   </div>
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-hud-dim">
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-muted">
                     <dt>Branches</dt>
-                    <dd>production <code className="font-mono text-xs text-hud-cyan">{p.prodBranch}</code>, staging <code className="font-mono text-xs text-hud-cyan">{p.stgBranch ?? 'none'}</code></dd>
-                    {p.stgBranch && (<><dt>Deploys</dt><dd className={p.deployer ? 'text-hud-bright' : ''}>{describeDeployer(p.deployer, p.deployerConfig)}</dd></>)}
+                    <dd>production <code className="font-mono text-xs text-accent">{p.prodBranch}</code>, staging <code className="font-mono text-xs text-accent">{p.stgBranch ?? 'none'}</code></dd>
+                    {p.stgBranch && (<><dt>Deploys</dt><dd className={p.deployer ? 'text-fg' : ''}>{describeDeployer(p.deployer, p.deployerConfig)}</dd></>)}
                     <dt>Checks</dt>
                     <dd className="flex flex-wrap gap-x-3">
                       {([['test', p.testCmd], ['typecheck', p.typecheckCmd], ['lint', p.lintCmd]] as Array<[string, string | null]>).map(([label, cmd]) => (
-                        <span key={label}>{label} <code className={clsx('font-mono text-xs', cmd ? 'text-hud-bright' : 'text-hud-dim')}>{cmd ?? 'not checked'}</code></span>
+                        <span key={label}>{label} <code className={clsx('font-mono text-xs', cmd ? 'text-fg' : 'text-muted')}>{cmd ?? 'not checked'}</code></span>
                       ))}
                     </dd>
                     <dt>Tried out running</dt>
                     <dd>
-                      <span className={p.runProfile ? 'text-hud-bright' : ''}>{describeRunProfile(p.runProfile ?? null)}</span>
+                      <span className={p.runProfile ? 'text-fg' : ''}>{describeRunProfile(p.runProfile ?? null)}</span>
                       {p.runProfile?.api && (
-                        <span className="ml-3">reads <span className={reads[p.id]?.length ? 'text-hud-bright' : ''}>{reads[p.id]?.join(', ') || 'no data connection'}</span></span>
+                        <span className="ml-3">reads <span className={reads[p.id]?.length ? 'text-fg' : ''}>{reads[p.id]?.join(', ') || 'no data connection'}</span></span>
                       )}
                     </dd>
                     <dt>Folder</dt>
                     <dd className="truncate font-mono text-xs">{p.localPath}</dd>
                   </dl>
-                  {p.notes && <p className={clsx('mt-2 text-sm', p.verified ? 'text-hud-dim' : 'text-hud-amber')}>{p.notes}</p>}
+                  {p.notes && <p className={clsx('mt-2 text-sm', p.verified ? 'text-muted' : 'text-warn')}>{p.notes}</p>}
                 </div>
                 <div className="flex flex-shrink-0 flex-wrap gap-2">
                   <Button size="sm" variant={p.verified ? 'secondary' : 'primary'} onClick={() => void act(() => api.post(`/projects/${p.id}/verify`, { verified: !p.verified }))}>

@@ -1,19 +1,19 @@
 import VerifyCard, { type Verification } from './VerifyCard';
 import DeployCard, { type Deploy } from './DeployCard';
-import TraceTable from '../components/TraceTable';
-import LessonsUsed from '../components/LessonsUsed';
-import AgentFlow, { type Flow, type FlowNodeId } from '../components/AgentFlow';
-import AgentCrew from '../components/AgentCrew';
-import { useNow } from '../components/Meters';
-import { useRunActivity, toolLabel } from '../hooks/useRunActivity';
-import { fmtDuration } from '../agents';
+import TraceTable from '../../components/TraceTable';
+import LessonsUsed from '../../components/LessonsUsed';
+import AgentFlow, { type Flow, type FlowNodeId } from '../../components/AgentFlow';
+import AgentCrew from '../../components/AgentCrew';
+import { useNow } from '../../components/Meters';
+import { useRunActivity, toolLabel } from '../../hooks/useRunActivity';
+import { fmtDuration } from '../../agents';
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, GitBranch, Trash2, Rocket, CheckCircle, XCircle, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
-import { Avatar, Badge, Button, Card, Section, type BadgeTone } from '../ui';
-import type { Actor } from '../storyTypes';
-import { useSse, useCoreApi } from '../hooks/useSse';
+import { Avatar, Badge, Button, Card, Section, type BadgeTone, askConfirm } from '../../ui';
+import type { Actor } from '../../storyTypes';
+import { useSse, useCoreApi } from '../../hooks/useSse';
 import { BriefCard, QuestionsCard, ThreadCard, type Brief, type Question, type Attachment, type Message } from './TaskIntake';
 
 interface Run {
@@ -87,11 +87,11 @@ interface Round {
 }
 
 const CHECK_STYLE: Record<Check['status'], { label: string; cls: string }> = {
-  passed: { label: 'passed', cls: 'text-hud-green' },
-  failed: { label: 'failed', cls: 'text-hud-red' },
-  timeout: { label: 'timed out', cls: 'text-hud-red' },
-  preexisting: { label: 'failing before this task', cls: 'text-hud-amber' },
-  error: { label: 'could not run', cls: 'text-hud-red' },
+  passed: { label: 'passed', cls: 'text-ok' },
+  failed: { label: 'failed', cls: 'text-danger' },
+  timeout: { label: 'timed out', cls: 'text-danger' },
+  preexisting: { label: 'failing before this task', cls: 'text-warn' },
+  error: { label: 'could not run', cls: 'text-danger' },
 };
 
 const OUTCOME_STYLE: Record<NonNullable<Round['outcome']>, { label: string; tone: BadgeTone }> = {
@@ -101,7 +101,7 @@ const OUTCOME_STYLE: Record<NonNullable<Round['outcome']>, { label: string; tone
   accepted: { label: 'Accepted by you', tone: 'ok' },
 };
 
-const SUB = 'mb-1 text-xs font-semibold text-hud-dim';
+const SUB = 'mb-1 text-xs font-semibold text-muted';
 
 type StageTone = 'done' | 'working' | 'waiting' | 'problem' | 'idle';
 const STAGE_CHIP: Record<StageTone, { label: string; tone: BadgeTone }> = {
@@ -123,19 +123,19 @@ function StageRow({ actor, name, summary, tone, startOpen = false, last = false,
   const chip = STAGE_CHIP[tone];
   return (
     <div className="relative flex gap-3">
-      {!last && <span aria-hidden className={clsx('absolute bottom-0 left-[17px] top-10 w-0.5 rounded', tone === 'idle' ? 'bg-hud-border' : tone === 'problem' ? 'bg-hud-red/40' : 'bg-hud-cyan/40')} />}
+      {!last && <span aria-hidden className={clsx('absolute bottom-0 left-[17px] top-10 w-0.5 rounded', tone === 'idle' ? 'bg-line' : tone === 'problem' ? 'bg-danger/40' : 'bg-accent/40')} />}
       <div className={clsx('relative z-10 mt-1.5 flex-shrink-0', tone === 'idle' && 'opacity-40')}><Avatar actor={actor} /></div>
       <div className="mb-3 min-w-0 flex-1">
         <button type="button" aria-expanded={open} disabled={!children} onClick={() => setOpen((o) => !o)}
-          className={clsx('flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60',
-            open ? 'border-hud-cyan/40 bg-hud-cyan/[0.06]' : 'border-hud-border hover:border-hud-cyan/30',
-            tone === 'waiting' && !open && 'border-hud-amber/50', tone === 'problem' && !open && 'border-hud-red/40')}>
+          className={clsx('flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+            open ? 'border-accent/40 bg-accent/[0.06]' : 'border-line hover:border-accent/30',
+            tone === 'waiting' && !open && 'border-warn/50', tone === 'problem' && !open && 'border-danger/40')}>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-hud-bright">{name}</span>
-            <span className={clsx('block text-sm text-hud-dim', !open && 'truncate')}>{summary}</span>
+            <span className="block text-sm font-semibold text-fg">{name}</span>
+            <span className={clsx('block text-sm text-muted', !open && 'truncate')}>{summary}</span>
           </span>
           <Badge tone={chip.tone} className={tone === 'working' ? 'animate-pulse motion-reduce:animate-none' : undefined}>{chip.label}</Badge>
-          {children && <ChevronDown aria-hidden className={clsx('h-4 w-4 flex-shrink-0 text-hud-dim transition-transform', open && 'rotate-180')} />}
+          {children && <ChevronDown aria-hidden className={clsx('h-4 w-4 flex-shrink-0 text-muted transition-transform', open && 'rotate-180')} />}
         </button>
         {open && children && <div className="mt-2">{children}</div>}
       </div>
@@ -159,8 +159,8 @@ function PlanCard({ plan, verdict }: { plan: Plan; verdict: Verdict | null }) {
     sameCount ? verdict?.criteria[index] : verdict?.criteria.find((c) => c.criterion === criterion);
   return (
     <Section title="Plan" card className="mb-3">
-      <p className="mb-2 text-sm text-hud-bright">{plan.summary}</p>
-      <p className="mb-4 text-sm text-hud-dim">{plan.approach}</p>
+      <p className="mb-2 text-sm text-fg">{plan.summary}</p>
+      <p className="mb-4 text-sm text-muted">{plan.approach}</p>
 
       {plan.flow.length > 0 && (
         <div className="mb-4">
@@ -168,8 +168,8 @@ function PlanCard({ plan, verdict }: { plan: Plan; verdict: Verdict | null }) {
           <ol className="flex flex-col gap-1.5">
             {plan.flow.map((f, i) => (
               <li key={i} className="flex items-baseline gap-2 text-sm">
-                <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-hud-cyan/50 text-xs text-hud-cyan">{i + 1}</span>
-                <span><span className="font-mono text-xs text-hud-cyan">{f.step}</span> <span className="text-hud-bright">{f.detail}</span></span>
+                <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-accent/50 text-xs text-accent">{i + 1}</span>
+                <span><span className="font-mono text-xs text-accent">{f.step}</span> <span className="text-fg">{f.detail}</span></span>
               </li>
             ))}
           </ol>
@@ -182,13 +182,13 @@ function PlanCard({ plan, verdict }: { plan: Plan; verdict: Verdict | null }) {
           const result = met(c, i);
           return (
             <li key={c} className="flex gap-2 text-sm">
-              <span aria-hidden className={clsx('flex-shrink-0', result === undefined ? 'text-hud-dim' : result.met ? 'text-hud-green' : 'text-hud-red')}>
+              <span aria-hidden className={clsx('flex-shrink-0', result === undefined ? 'text-muted' : result.met ? 'text-ok' : 'text-danger')}>
                 {result === undefined ? '○' : result.met ? '✓' : '✗'}
               </span>
               <span>
-                <span className="text-hud-bright">{c}</span>
+                <span className="text-fg">{c}</span>
                 <span className="sr-only">{result === undefined ? ' (not checked yet)' : result.met ? ' (met)' : ' (not met)'}</span>
-                {result && <span className="block text-xs text-hud-dim">{result.evidence}</span>}
+                {result && <span className="block text-xs text-muted">{result.evidence}</span>}
               </span>
             </li>
           );
@@ -197,19 +197,19 @@ function PlanCard({ plan, verdict }: { plan: Plan; verdict: Verdict | null }) {
 
       <div className="grid gap-4 text-sm sm:grid-cols-2">
         {plan.files.length > 0 && (
-          <div><h3 className={SUB}>Files</h3>{plan.files.map((f) => <div key={f} className="break-all font-mono text-xs text-hud-bright">{f}</div>)}</div>
+          <div><h3 className={SUB}>Files</h3>{plan.files.map((f) => <div key={f} className="break-all font-mono text-xs text-fg">{f}</div>)}</div>
         )}
         {plan.testPlan.length > 0 && (
-          <div><h3 className={SUB}>Test plan</h3>{plan.testPlan.map((t) => <div key={t} className="text-hud-bright">{t}</div>)}</div>
+          <div><h3 className={SUB}>Test plan</h3>{plan.testPlan.map((t) => <div key={t} className="text-fg">{t}</div>)}</div>
         )}
       </div>
       {plan.risks.length > 0 && (
-        <div className="mt-4 text-sm"><h3 className="mb-1 text-xs font-semibold text-hud-amber">Risks</h3>{plan.risks.map((r) => <div key={r} className="text-hud-bright">{r}</div>)}</div>
+        <div className="mt-4 text-sm"><h3 className="mb-1 text-xs font-semibold text-warn">Risks</h3>{plan.risks.map((r) => <div key={r} className="text-fg">{r}</div>)}</div>
       )}
       {plan.questions.length > 0 && (
-        <div className="mt-4 rounded-xl border border-hud-amber/40 p-3 text-sm">
-          <h3 className="mb-1 text-xs font-semibold text-hud-amber">Questions for you</h3>
-          {plan.questions.map((q) => <div key={q} className="text-hud-bright">{q}</div>)}
+        <div className="mt-4 rounded-xl border border-warn/40 p-3 text-sm">
+          <h3 className="mb-1 text-xs font-semibold text-warn">Questions for you</h3>
+          {plan.questions.map((q) => <div key={q} className="text-fg">{q}</div>)}
         </div>
       )}
     </Section>
@@ -221,50 +221,50 @@ function RoundCard({ round, taskId }: { round: Round; taskId: string }) {
   return (
     <Card padding="sm" className="p-4 text-sm">
       <div className="mb-2 flex items-center gap-2">
-        <h3 className="font-semibold text-hud-bright">Round {round.round}</h3>
+        <h3 className="font-semibold text-fg">Round {round.round}</h3>
         {outcome
           ? <Badge tone={outcome.tone}>{outcome.label}</Badge>
           : <Badge tone="accent" className="animate-pulse motion-reduce:animate-none">In review</Badge>}
       </div>
 
-      {round.checks.length === 0 && <p className="mb-1 text-hud-dim">No checks are configured for this project.</p>}
+      {round.checks.length === 0 && <p className="mb-1 text-muted">No checks are configured for this project.</p>}
       {round.checks.map((c) => (
         <details key={c.name} className="mb-1.5">
-          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60">
+          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
             <span className={clsx('mr-3 inline-block min-w-[11rem] font-medium', CHECK_STYLE[c.status].cls)}>{c.name}: {CHECK_STYLE[c.status].label}</span>
-            <span className="font-mono text-xs text-hud-dim">{c.cmd} · {(c.durationMs / 1000).toFixed(1)}s</span>
+            <span className="font-mono text-xs text-muted">{c.cmd} · {(c.durationMs / 1000).toFixed(1)}s</span>
           </summary>
           {c.status === 'preexisting' && (
-            <div className="mt-1 text-hud-amber">
+            <div className="mt-1 text-warn">
               {c.comparedBy === 'failures'
                 ? `Same ${c.failures?.length ?? 0} failure${c.failures?.length === 1 ? '' : 's'} as before this task; none are new.`
                 : 'Already failing before this task. New failures could not be told apart from old ones, so this check cannot catch a regression.'}
             </div>
           )}
           {c.status === 'failed' && (c.newFailures?.length ?? 0) > 0 && (
-            <div className="mt-1 text-hud-red">
+            <div className="mt-1 text-danger">
               New with this task: {c.newFailures!.slice(0, 20).map((f) => <div key={f} className="break-words">· {f}</div>)}
             </div>
           )}
-          <pre className="mt-1 max-h-64 overflow-x-auto whitespace-pre-wrap rounded-lg border border-hud-border bg-hud-bg p-2 font-mono text-xs text-hud-dim">{c.output.trim() || '(no output)'}</pre>
+          <pre className="mt-1 max-h-64 overflow-x-auto whitespace-pre-wrap rounded-lg border border-line bg-canvas p-2 font-mono text-xs text-muted">{c.output.trim() || '(no output)'}</pre>
         </details>
       ))}
 
       {round.flags.map((f, i) => (
-        <div key={i} className={clsx('mt-1', f.severity === 'blocking' ? 'text-hud-red' : 'text-hud-amber')}>
+        <div key={i} className={clsx('mt-1', f.severity === 'blocking' ? 'text-danger' : 'text-warn')}>
           {f.severity === 'blocking' ? 'Not allowed' : 'For your attention'} · <span className="break-all font-mono text-xs">{f.path}</span> · {f.detail}
         </div>
       ))}
 
       {round.verdict && (
-        <div className="mt-3 border-t border-hud-border pt-3">
+        <div className="mt-3 border-t border-line pt-3">
           <div className="mb-1">
-            <span className="text-hud-dim">Checker: </span>
-            <span className={clsx('font-semibold', round.verdict.verdict === 'pass' ? 'text-hud-green' : 'text-hud-red')}>{round.verdict.verdict === 'pass' ? 'pass' : 'fail'}</span>
-            <span className="text-hud-bright"> · {round.verdict.summary}</span>
+            <span className="text-muted">Checker: </span>
+            <span className={clsx('font-semibold', round.verdict.verdict === 'pass' ? 'text-ok' : 'text-danger')}>{round.verdict.verdict === 'pass' ? 'pass' : 'fail'}</span>
+            <span className="text-fg"> · {round.verdict.summary}</span>
           </div>
           {round.verdict.issues.map((issue, i) => (
-            <div key={i} className={clsx(issue.severity === 'blocking' ? 'text-hud-red' : 'text-hud-dim')}>
+            <div key={i} className={clsx(issue.severity === 'blocking' ? 'text-danger' : 'text-muted')}>
               [{issue.severity}] {issue.file && <span className="font-mono text-xs">{issue.file}: </span>}{issue.description}
             </div>
           ))}
@@ -386,25 +386,25 @@ export default function TaskDetail() {
     }
   };
 
-  const resolve = (decision: 'approved' | 'rejected') => {
+  const resolve = async (decision: 'approved' | 'rejected') => {
     if (!approval) return;
     const payload = (() => { try { return JSON.parse(approval.payload_json); } catch { return {}; } })();
     // Anything that leaves the machine asks twice, and says exactly what is pushed.
     const pushes = Array.isArray(payload.pushes) ? `\n\nThis pushes to the shared remote:\n${(payload.pushes as string[]).map((p) => `• ${p}`).join('\n')}` : '\n\nThis pushes to the shared remote.';
     if (decision === 'approved' && approval.action === 'release_stg'
-      && !window.confirm(`${payload.summary ?? 'Release this task'}?${pushes}\n\nIt can be reverted afterwards, not undone.`)) return;
+      && !await askConfirm(`${payload.summary ?? 'Release this task'}?${pushes}\n\nIt can be reverted afterwards, not undone.`)) return;
     if (decision === 'approved' && approval.action === 'push_branch'
-      && !window.confirm(`${payload.summary ?? 'Push this branch'}?${pushes}\n\nNothing is forced. A push cannot be taken back.`)) return;
+      && !await askConfirm(`${payload.summary ?? 'Push this branch'}?${pushes}\n\nNothing is forced. A push cannot be taken back.`)) return;
     const effects = Array.isArray(payload.effects) ? `\n\n${(payload.effects as string[]).map((e) => `• ${e}`).join('\n')}` : '';
     if (decision === 'approved' && approval.action === 'deploy_stg'
-      && !window.confirm(`${payload.summary ?? 'Deploy staging'}?${effects}\n\nA deploy cannot be taken back; revert on staging and deploy again to undo it.`)) return;
+      && !await askConfirm(`${payload.summary ?? 'Deploy staging'}?${effects}\n\nA deploy cannot be taken back; revert on staging and deploy again to undo it.`)) return;
     if (decision === 'approved' && approval.action === 'deploy_input'
-      && !window.confirm(`${payload.summary ?? 'Answer the Jenkins prompt'}${effects}`)) return;
+      && !await askConfirm(`${payload.summary ?? 'Answer the Jenkins prompt'}${effects}`)) return;
     void act(() => api.post(`/approvals/${approval.id}/resolve`, { decision }));
   };
 
-  const revert = () => {
-    if (!release || !window.confirm(`Revert this task on ${release.stg_branch}?\n\nA new commit that undoes the merge is pushed to ${release.stg_branch}. History is kept.`)) return;
+  const revert = async () => {
+    if (!release || !await askConfirm(`Revert this task on ${release.stg_branch}?\n\nA new commit that undoes the merge is pushed to ${release.stg_branch}. History is kept.`)) return;
     void act(() => api.post(`/tasks/${id}/release/revert`, {}));
   };
 
@@ -413,7 +413,7 @@ export default function TaskDetail() {
   const discard = async () => {
     if (!id) return;
     const names = workspaces.filter((w) => !w.removed).map((w) => w.branch).join(', ');
-    if (!window.confirm(`Delete the worktree and the local branch ${names}? Work on it that was not merged is lost.`)) return;
+    if (!await askConfirm(`Delete the worktree and the local branch ${names}? Work on it that was not merged is lost.`)) return;
     try {
       setError('');
       await api.del(`/tasks/${id}/workspace`);
@@ -435,7 +435,7 @@ export default function TaskDetail() {
     : lastStep.tools.length ? lastStep.tools.map((t, i) => [toolLabel(t), lastStep.toolInputs[i]].filter(Boolean).join(' · ')).join('  ')
     : lastStep.text.split('\n')[0]!.slice(0, 120);
 
-  if (!task) return <div role="status" className="p-6 text-sm text-hud-dim">Loading…</div>;
+  if (!task) return <div role="status" className="p-6 text-sm text-muted">Loading…</div>;
 
   const plan = (() => { try { return task.plan_json ? (JSON.parse(task.plan_json) as Plan) : null; } catch { return null; } })();
   const lastVerdict = [...rounds].reverse().find((r) => r.verdict)?.verdict ?? null;
@@ -492,21 +492,21 @@ export default function TaskDetail() {
 
   return (
     <div className="mx-auto max-w-5xl p-4 md:p-6">
-      <Link to="/tasks" className="mb-3 inline-flex items-center gap-1 rounded text-sm text-hud-dim hover:text-hud-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60">
+      <Link to="/tasks" className="mb-3 inline-flex items-center gap-1 rounded text-sm text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Tasks
       </Link>
 
       <div className="mb-4 flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="mb-0.5 font-mono text-xs text-hud-dim">{task.id}</div>
-          <h1 title={task.title} className="line-clamp-2 break-words text-lg font-semibold leading-snug tracking-tight text-hud-bright">{task.title}</h1>
+          <div className="mb-0.5 font-mono text-xs text-muted">{task.id}</div>
+          <h1 title={task.title} className="line-clamp-2 break-words text-lg font-semibold leading-snug tracking-tight text-fg">{task.title}</h1>
         </div>
         <Badge tone={stateTone} dot className="mt-1">{PLAIN_STATE[task.state] ?? task.state.replace('_', ' ')}</Badge>
       </div>
-      <p className="mb-2 text-sm text-hud-dim">Who did what, top to bottom. Open a row to see its details. To talk to the team, use the chat on Home.</p>
+      <p className="mb-2 text-sm text-muted">Who did what, top to bottom. Open a row to see its details. To talk to the team, use the chat on Home.</p>
 
       {note && (
-        <div role="status" className={clsx('mb-3 rounded-xl border p-3 text-sm', task.state === 'failed' ? 'border-hud-red/40 text-hud-red' : task.state === 'deployed' ? 'border-hud-green/40 text-hud-green' : 'border-hud-amber/40 text-hud-amber')}>
+        <div role="status" className={clsx('mb-3 rounded-xl border p-3 text-sm', task.state === 'failed' ? 'border-danger/40 text-danger' : task.state === 'deployed' ? 'border-ok/40 text-ok' : 'border-warn/40 text-warn')}>
           {note}
         </div>
       )}
@@ -521,7 +521,7 @@ export default function TaskDetail() {
       {/* The team, top to bottom: one row each, one line each. Open a row for its details. */}
       <div className="mt-4">
         <StageRow actor="you" name="You asked" summary={short(task.description || task.title)} tone="done">
-          <Card padding="sm" className="p-4 text-sm leading-relaxed text-hud-bright whitespace-pre-wrap">{task.description || task.title}</Card>
+          <Card padding="sm" className="p-4 text-sm leading-relaxed text-fg whitespace-pre-wrap">{task.description || task.title}</Card>
         </StageRow>
 
         <StageRow actor="understander" name="Understander" tone={stage.understand} startOpen={stage.understand === 'waiting'}
@@ -538,14 +538,14 @@ export default function TaskDetail() {
           summary={changedFiles.length > 0 ? `Changed ${changedFiles.length} file${changedFiles.length === 1 ? '' : 's'} in ${rounds.length || 1} go${(rounds.length || 1) === 1 ? '' : 'es'}.` : stage.build === 'working' ? 'Writing the change…' : 'Writes the change in its own copy of the project.'}>
           {changedFiles.length > 0 ? (
             <Card padding="sm" className="p-4 text-sm">
-              <p className="mb-2 text-xs text-hud-dim">Your own copy of the project is not touched until you approve.</p>
+              <p className="mb-2 text-xs text-muted">Your own copy of the project is not touched until you approve.</p>
               <ul className="space-y-1">
                 {changedFiles.map((f) => (
                   <li key={f.path} className="flex gap-2">
-                    <span className={clsx('w-16 flex-shrink-0 text-xs', f.status.startsWith('A') ? 'text-hud-green' : f.status.startsWith('D') ? 'text-hud-red' : 'text-hud-amber')}>
+                    <span className={clsx('w-16 flex-shrink-0 text-xs', f.status.startsWith('A') ? 'text-ok' : f.status.startsWith('D') ? 'text-danger' : 'text-warn')}>
                       {f.status.startsWith('A') ? 'added' : f.status.startsWith('D') ? 'removed' : 'changed'}
                     </span>
-                    <code className="break-all font-mono text-xs text-hud-bright">{f.path}</code>
+                    <code className="break-all font-mono text-xs text-fg">{f.path}</code>
                   </li>
                 ))}
               </ul>
@@ -561,7 +561,7 @@ export default function TaskDetail() {
               <LessonsUsed taskId={task.id} version={roundsVersion} />
               {rounds.length > 1 && (
                 <details>
-                  <summary className="cursor-pointer rounded text-sm text-hud-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60">
+                  <summary className="cursor-pointer rounded text-sm text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
                     Earlier rounds ({rounds.length - 1})
                   </summary>
                   <div className="mt-2 space-y-2">
@@ -578,32 +578,32 @@ export default function TaskDetail() {
             <div>
           {/* Release: the owner's yes, and what happened to it */}
           {(pending || release || canAskAgain) && (
-            <Card padding="sm" className={clsx('mb-3 p-4', pending && 'border-hud-amber/60')}>
+            <Card padding="sm" className={clsx('mb-3 p-4', pending && 'border-warn/60')}>
               <div className="mb-2 flex items-center gap-2">
-                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-hud-bright">
-                  <Rocket className="h-4 w-4 text-hud-cyan" aria-hidden /> {pushLabel}
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+                  <Rocket className="h-4 w-4 text-accent" aria-hidden /> {pushLabel}
                 </h2>
                 {release && <Badge tone={RELEASE_STYLE[release.state].tone} className={release.state === 'running' ? 'animate-pulse motion-reduce:animate-none' : undefined}>{RELEASE_STYLE[release.state].label}</Badge>}
               </div>
 
               {pending && (
                 <div>
-                  <div className="mb-1 text-sm text-hud-bright">{pendingPayload.summary ?? 'Release this task'}</div>
+                  <div className="mb-1 text-sm text-fg">{pendingPayload.summary ?? 'Release this task'}</div>
                   {Array.isArray(pendingPayload.pushes) && (
-                    <ul className="mb-2 space-y-0.5 font-mono text-xs text-hud-bright">
-                      {(pendingPayload.pushes as string[]).map((p) => <li key={p}><span className="text-hud-amber">pushes</span> {p}</li>)}
-                      {((pendingPayload.notPushed ?? []) as string[]).map((p) => <li key={p} className="text-hud-dim">{p}</li>)}
+                    <ul className="mb-2 space-y-0.5 font-mono text-xs text-fg">
+                      {(pendingPayload.pushes as string[]).map((p) => <li key={p}><span className="text-warn">pushes</span> {p}</li>)}
+                      {((pendingPayload.notPushed ?? []) as string[]).map((p) => <li key={p} className="text-muted">{p}</li>)}
                     </ul>
                   )}
                   {Array.isArray(pendingPayload.effects) && (
-                    <ul className="mb-2 space-y-0.5 text-sm text-hud-bright">
-                      {(pendingPayload.effects as string[]).map((e) => <li key={e}><span className="text-hud-amber">·</span> {e}</li>)}
+                    <ul className="mb-2 space-y-0.5 text-sm text-fg">
+                      {(pendingPayload.effects as string[]).map((e) => <li key={e}><span className="text-warn">·</span> {e}</li>)}
                     </ul>
                   )}
                   {pending.action === 'release_stg' && (
-                    <div className="mb-3 text-xs text-hud-dim">
+                    <div className="mb-3 text-xs text-muted">
                       Commit <code className="font-mono">{(pending.commit_sha ?? '').slice(0, 8)}</code> · {pendingPayload.filesChanged ?? 0} file{pendingPayload.filesChanged === 1 ? '' : 's'} · {pendingPayload.rounds ?? 0} review round{pendingPayload.rounds === 1 ? '' : 's'}{pendingPayload.verified ? ` · ${pendingPayload.verified}` : ''}
-                      {pendingPayload.flaggedForAttention > 0 && <span className="text-hud-amber"> · {pendingPayload.flaggedForAttention} flagged for your attention</span>}
+                      {pendingPayload.flaggedForAttention > 0 && <span className="text-warn"> · {pendingPayload.flaggedForAttention} flagged for your attention</span>}
                     </div>
                   )}
                   <div className="flex flex-wrap gap-2">
@@ -618,12 +618,12 @@ export default function TaskDetail() {
               )}
 
               {release && (release.merge_sha || release.revert_sha) && (
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-hud-dim">
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-muted">
                   <span>{release.stg_branch}</span>
                   {release.strategy && <span>{release.strategy === 'twin' ? `twin ${release.twin_branch}` : 'merge'}</span>}
-                  {release.stg_before_sha && release.merge_sha && <span>{release.stg_before_sha.slice(0, 8)} → <span className="text-hud-bright">{release.merge_sha.slice(0, 8)}</span></span>}
+                  {release.stg_before_sha && release.merge_sha && <span>{release.stg_before_sha.slice(0, 8)} → <span className="text-fg">{release.merge_sha.slice(0, 8)}</span></span>}
                   {(release.attempts ?? 1) > 1 && <span>{release.attempts} tries</span>}
-                  {release.revert_sha && <span className="text-hud-amber">reverted by {release.revert_sha.slice(0, 8)}</span>}
+                  {release.revert_sha && <span className="text-warn">reverted by {release.revert_sha.slice(0, 8)}</span>}
                 </div>
               )}
 
@@ -635,7 +635,7 @@ export default function TaskDetail() {
                   <Button size="sm" variant="secondary" onClick={askAgain} disabled={busy} icon={<Rocket className="h-3.5 w-3.5" aria-hidden />}>Ask me again to release</Button>
                 )}
               </div>
-              {error && <p role="alert" className="mt-2 text-sm text-hud-red">{error}</p>}
+              {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
             </Card>
           )}
 
@@ -655,15 +655,15 @@ export default function TaskDetail() {
       </div>
 
       {/* Everything an engineer may want, out of the way of everyone else */}
-      <details className="mt-6 rounded-xl border border-hud-border">
-        <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold text-hud-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60">
+      <details className="mt-6 rounded-xl border border-line">
+        <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
           For engineers: tokens, branch and the raw thread
         </summary>
         <div className="px-4 pb-4 pt-1">
       {/* The agents: who has the task, how it got there, and the tokens each used */}
       {flow && (
         <Section title="Agents" card className="mb-3"
-          actions={<span className="text-xs text-hud-dim">{flow.current
+          actions={<span className="text-xs text-muted">{flow.current
             ? `${flow.current.node === 'owner' ? 'Waiting for you' : `With the ${flow.nodes.find((n) => n.id === flow.current!.node)?.label}`} for ${fmtDuration(now - flow.current.since)}`
             : task.state.replace('_', ' ')}</span>}>
           <div className="-mx-1 overflow-x-auto px-1">
@@ -677,32 +677,32 @@ export default function TaskDetail() {
       {workspaces.length > 0 && (
         <Section title="Workspace" card className="mb-3"
           actions={liveWorkspaces.length > 0 && <Button size="sm" variant="danger" onClick={discard} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}>Discard</Button>}>
-          {error && <p role="alert" className="mb-2 text-sm text-hud-red">{error}</p>}
+          {error && <p role="alert" className="mb-2 text-sm text-danger">{error}</p>}
           <div className="space-y-4 text-sm">
             {workspaces.map((w) => (
               <div key={w.repoId} className={clsx('space-y-1', w.removed && 'opacity-60')}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <GitBranch aria-hidden className="h-3.5 w-3.5 text-hud-dim" />
-                  <span className="font-semibold text-hud-cyan">{w.repoId}</span>
-                  <code className="break-all font-mono text-xs text-hud-bright">{w.branch}</code>
-                  <span className="text-xs text-hud-dim">from <code className="font-mono">{w.baseRef}</code> @ <code className="font-mono">{w.baseSha.slice(0, 8)}</code></span>
-                  {w.headSha && <span className="text-xs text-hud-dim">head <code className="font-mono">{w.headSha.slice(0, 8)}</code></span>}
+                  <GitBranch aria-hidden className="h-3.5 w-3.5 text-muted" />
+                  <span className="font-semibold text-accent">{w.repoId}</span>
+                  <code className="break-all font-mono text-xs text-fg">{w.branch}</code>
+                  <span className="text-xs text-muted">from <code className="font-mono">{w.baseRef}</code> @ <code className="font-mono">{w.baseSha.slice(0, 8)}</code></span>
+                  {w.headSha && <span className="text-xs text-muted">head <code className="font-mono">{w.headSha.slice(0, 8)}</code></span>}
                   {w.removed && <Badge tone="bad">Discarded</Badge>}
                 </div>
                 {w.targetBranch && (
-                  <div className={clsx('text-xs', w.targetOwned ? 'text-hud-green' : 'text-hud-amber')}>
+                  <div className={clsx('text-xs', w.targetOwned ? 'text-ok' : 'text-warn')}>
                     Continues <code className="font-mono">{w.targetBranch}</code>: {w.targetOwned ? 'your own branch, so work can be pushed back to it when you approve' : 'it has commits by other people, so it is never pushed to and the work goes back as a pull request'}
-                    {w.pushedRef && <span className="text-hud-bright"> · pushed to <code className="font-mono">{w.pushedRef}</code> @ <code className="font-mono">{(w.pushedSha ?? '').slice(0, 8)}</code></span>}
+                    {w.pushedRef && <span className="text-fg"> · pushed to <code className="font-mono">{w.pushedRef}</code> @ <code className="font-mono">{(w.pushedSha ?? '').slice(0, 8)}</code></span>}
                   </div>
                 )}
-                {!w.removed && <div className="break-all font-mono text-xs text-hud-dim">{w.worktreePath}</div>}
+                {!w.removed && <div className="break-all font-mono text-xs text-muted">{w.worktreePath}</div>}
                 {w.files.length > 0 && (
                   <div className="pt-1">
-                    <div className="mb-0.5 text-xs text-hud-dim">{w.files.length} file{w.files.length === 1 ? '' : 's'} changed</div>
+                    <div className="mb-0.5 text-xs text-muted">{w.files.length} file{w.files.length === 1 ? '' : 's'} changed</div>
                     {w.files.map((f) => (
                       <div key={f.path} className="flex gap-2 font-mono text-xs">
-                        <span className={clsx('w-4', f.status.startsWith('A') ? 'text-hud-green' : f.status.startsWith('D') ? 'text-hud-red' : 'text-hud-amber')}>{f.status[0]}</span>
-                        <span className="break-all text-hud-bright">{f.path}</span>
+                        <span className={clsx('w-4', f.status.startsWith('A') ? 'text-ok' : f.status.startsWith('D') ? 'text-danger' : 'text-warn')}>{f.status[0]}</span>
+                        <span className="break-all text-fg">{f.path}</span>
                       </div>
                     ))}
                   </div>

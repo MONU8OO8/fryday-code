@@ -10,25 +10,25 @@ export type ButtonVariant = 'primary' | 'secondary' | 'success' | 'danger' | 'gh
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const VARIANT: Record<ButtonVariant, string> = {
-  // Accent and danger fills use text-hud-onaccent, which flips with the theme to keep contrast.
-  primary: 'bg-hud-cyan text-hud-onaccent shadow-sm hover:bg-hud-cyan/90',
-  secondary: 'bg-hud-surface text-hud-bright border border-hud-border shadow-sm hover:bg-hud-bg',
+  // Accent and danger fills use text-on-accent, which flips with the theme to keep contrast.
+  primary: 'bg-accent text-on-accent shadow-sm hover:bg-accent/90',
+  secondary: 'bg-surface text-fg border border-line shadow-sm hover:bg-surface-2',
   // For "Approve" and other go-ahead decisions.
-  success: 'bg-hud-green text-hud-onaccent shadow-sm hover:bg-hud-green/90',
-  danger: 'bg-hud-red text-hud-onaccent shadow-sm hover:bg-hud-red/90',
-  ghost: 'text-hud-dim hover:text-hud-bright hover:bg-hud-border/40',
+  success: 'bg-ok text-on-accent shadow-sm hover:bg-ok/90',
+  danger: 'bg-danger text-on-accent shadow-sm hover:bg-danger/90',
+  ghost: 'text-muted hover:text-fg hover:bg-surface-2',
 };
 const SIZE: Record<ButtonSize, string> = {
-  sm: 'min-h-8 px-3 py-1 text-xs gap-1.5 rounded-lg',
-  md: 'min-h-9 px-4 py-1.5 text-sm gap-2 rounded-lg',
-  lg: 'min-h-11 px-5 py-2 text-sm gap-2 rounded-xl',
+  sm: 'min-h-8 px-3 py-1 text-xs gap-1.5 rounded-control',
+  md: 'min-h-9 px-4 py-1.5 text-sm gap-2 rounded-control',
+  lg: 'min-h-11 px-5 py-2 text-sm gap-2 rounded-control',
 };
 
 /** Classes for anything that should look like a button (a <Link>, a <label> for a file input). */
 export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', block = false): string {
   return clsx(
-    'inline-flex items-center justify-center text-center font-semibold select-none transition-colors',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60 focus-visible:ring-offset-2 focus-visible:ring-offset-hud-surface',
+    'inline-flex items-center justify-center text-center font-semibold select-none transition-[background-color,color,box-shadow,transform] active:scale-[0.98]',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
     'disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:pointer-events-none',
     VARIANT[variant], SIZE[size], block && 'w-full',
   );

@@ -23,8 +23,8 @@ export default function Section({ title, description, actions, card = false, cla
       {(title || actions) && (
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1 mb-3">
           <div className="min-w-0 flex-1">
-            {title && <h2 className="text-sm font-semibold text-hud-bright">{title}</h2>}
-            {description && <p className="mt-0.5 text-sm text-hud-dim">{description}</p>}
+            {title && <h2 className="text-sm font-semibold text-fg">{title}</h2>}
+            {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
           </div>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </div>

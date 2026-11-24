@@ -1,5 +1,5 @@
 /**
- * Avatar: an agent (or You) as a small person in the actor's colour (ui/src/plain.ts ACTORS) on
+ * Avatar: an agent (or You) as a small person in the actor's colour (ui/src/agents.ts) on
  * a tinted circle, with one tool mark: magnifier (Understander), document (Planner), hard hat
  * (Builder), check (Checker), ticked box (Automatic checks), signal (App tester), screen
  * (Page tester), rocket (Releaser), bolt (FryDay), none (You).
@@ -25,7 +25,7 @@ function mark(actor: Actor, color: string): ReactNode {
     case 'understander':
       return <><circle cx="19" cy="30.5" r="3.2" strokeWidth="1.6" {...line} /><path d="M21.4 32.9 24 35.5" strokeWidth="1.8" {...line} /></>;
     case 'planner':
-      return <><rect x="15.5" y="27" width="9" height="9.5" rx="1.3" fill={W} /><path d="M17.5 30h5M17.5 32.6h3.4" stroke={color} strokeWidth="1.2" strokeLinecap="round" /></>;
+      return <><rect x="15.5" y="27" width="9" height="9.5" rx="1.3" fill={W} /><path d="M17.5 30h5M17.5 32.6h3.4" style={{ stroke: color }} strokeWidth="1.2" strokeLinecap="round" /></>;
     case 'builder':
       return <><path d="M12.6 15a7.4 7.4 0 0 1 14.8 0z" fill="#b45309" /><rect x="10.8" y="13.8" width="18.4" height="2.4" rx="1.2" fill="#b45309" /><rect x="19.2" y="8.2" width="1.6" height="5" rx="0.8" fill="#fcd34d" /></>;
     case 'checker':
@@ -37,7 +37,7 @@ function mark(actor: Actor, color: string): ReactNode {
     case 'page_tester':
       return <><rect x="14.5" y="27" width="11" height="7" rx="1.2" strokeWidth="1.5" {...line} /><path d="M18 36.3h4" strokeWidth="1.5" {...line} /></>;
     case 'releaser':
-      return <g transform="translate(0 1.8)"><path d="M20 25.6c2.4 1.7 3.2 4.3 3.2 7.1l-1.2 1.3h-4l-1.2-1.3c0-2.8.8-5.4 3.2-7.1z" fill={W} /><circle cx="20" cy="29.8" r="1.1" fill={color} /><path d="M19 35h2l-1 2.2z" fill="#fbbf24" /></g>;
+      return <g transform="translate(0 1.8)"><path d="M20 25.6c2.4 1.7 3.2 4.3 3.2 7.1l-1.2 1.3h-4l-1.2-1.3c0-2.8.8-5.4 3.2-7.1z" fill={W} /><circle cx="20" cy="29.8" r="1.1" style={{ fill: color }} /><path d="M19 35h2l-1 2.2z" fill="#fbbf24" /></g>;
     case 'fryday':
       return <path d="M21.2 27.6 16.8 34h3l-.9 4.6 4.4-6.4h-3z" fill={W} />;
     case 'you':
@@ -62,11 +62,11 @@ export default function Avatar({ actor, size = 'md', decorative = true, classNam
     <svg width={px} height={px} viewBox="0 0 40 40" className={clsx('flex-shrink-0', className)}
       aria-hidden={decorative ? true : undefined} role={decorative ? undefined : 'img'} aria-label={decorative ? undefined : a.name}>
       <defs><clipPath id={clip}><circle cx="20" cy="20" r="20" /></clipPath></defs>
-      <circle cx="20" cy="20" r="20" fill={a.color} fillOpacity="0.16" />
+      <circle cx="20" cy="20" r="20" style={{ fill: a.tint }} />
       <g clipPath={`url(#${clip})`}>
-        <path d="M7 41c0-8.5 5.8-13.3 13-13.3S33 32.5 33 41z" fill={a.color} />
+        <path d="M7 41c0-8.5 5.8-13.3 13-13.3S33 32.5 33 41z" style={{ fill: a.color }} />
       </g>
-      <circle cx="20" cy="16" r="7" fill={a.color} />
+      <circle cx="20" cy="16" r="7" style={{ fill: a.color }} />
       {mark(actor, a.color)}
     </svg>
   );

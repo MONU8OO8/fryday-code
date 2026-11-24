@@ -3,14 +3,15 @@
 import type { HTMLAttributes } from 'react';
 import clsx from 'clsx';
 
-export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'warn' | 'bad';
+export type BadgeTone = 'neutral' | 'accent' | 'ok' | 'warn' | 'bad' | 'info';
 
 const TONE: Record<BadgeTone, string> = {
-  neutral: 'bg-hud-border/50 text-hud-dim',
-  accent: 'bg-hud-cyan/10 text-hud-cyan',
-  ok: 'bg-hud-green/10 text-hud-green',
-  warn: 'bg-hud-amber/10 text-hud-amber',
-  bad: 'bg-hud-red/10 text-hud-red',
+  neutral: 'bg-surface-2 text-muted ring-1 ring-inset ring-line',
+  accent: 'bg-accent/10 text-accent',
+  ok: 'bg-ok/10 text-ok',
+  warn: 'bg-warn/10 text-warn',
+  bad: 'bg-danger/10 text-danger',
+  info: 'bg-info/10 text-info',
 };
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {

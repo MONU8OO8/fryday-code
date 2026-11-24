@@ -4,7 +4,7 @@
  */
 
 import { useState } from 'react';
-import { Field } from '../ui';
+import { Field } from '../../ui';
 
 export interface RunProfile {
   command: string;
@@ -44,16 +44,16 @@ export default function RunProfileFields({ value, onChange }: { value: RunProfil
   // The text as typed: a half-written line is not a value yet, but must not vanish.
   const [envText, setEnvText] = useState(() => envToText(value?.env ?? {}));
   const code = 'font-mono text-xs';
-  const check = 'mt-0.5 h-4 w-4 rounded accent-hud-cyan';
+  const check = 'mt-0.5 h-4 w-4 rounded accent-accent';
 
   return (
-    <fieldset className="rounded-xl border border-hud-border p-4 space-y-3">
-      <legend className="px-1.5 text-sm font-semibold text-hud-bright">Trying it out running</legend>
-      <label className="flex items-start gap-2 text-sm text-hud-bright">
+    <fieldset className="rounded-xl border border-line p-4 space-y-3">
+      <legend className="px-1.5 text-sm font-semibold text-fg">Trying it out running</legend>
+      <label className="flex items-start gap-2 text-sm text-fg">
         <input type="checkbox" className={check} checked={value !== null} onChange={(e) => onChange(e.target.checked ? emptyRunProfile() : null)} />
         <span>
           Start this project and have tester agents use it before I am asked to approve.{' '}
-          <span className="text-hud-dim">Without this, a change is checked by the commands above and by review only.</span>
+          <span className="text-muted">Without this, a change is checked by the commands above and by review only.</span>
         </span>
       </label>
 
@@ -70,14 +70,14 @@ export default function RunProfileFields({ value, onChange }: { value: RunProfil
               onChange={(e) => { const n = parseInt(e.target.value, 10); set({ readyTimeoutSec: Number.isFinite(n) ? n : 60 }); }} />
           </div>
 
-          <div className="space-y-2 text-sm text-hud-bright">
+          <div className="space-y-2 text-sm text-fg">
             <label className="flex items-start gap-2">
               <input type="checkbox" className={check} checked={value.api} onChange={(e) => set({ api: e.target.checked })} />
-              <span>App tester <span className="text-hud-dim">sends requests to it and checks the answers; it can also read data you grant it on the Connections page.</span></span>
+              <span>App tester <span className="text-muted">sends requests to it and checks the answers; it can also read data you grant it on the Connections page.</span></span>
             </label>
             <label className="flex items-start gap-2">
               <input type="checkbox" className={check} checked={value.ui} onChange={(e) => set({ ui: e.target.checked })} />
-              <span>Page tester <span className="text-hud-dim">opens its pages in Chrome, clicks through them and takes screenshots. The browser can open this service only, so fonts or scripts loaded from other sites will be missing.</span></span>
+              <span>Page tester <span className="text-muted">opens its pages in Chrome, clicks through them and takes screenshots. The browser can open this service only, so fonts or scripts loaded from other sites will be missing.</span></span>
             </label>
           </div>
           {value.ui && (

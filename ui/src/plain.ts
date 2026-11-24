@@ -1,19 +1,13 @@
-/** Names, icons, colours and small wording helpers for the simple screens. */
+/** Wording helpers for the chat and the lists; names and colours come from agents.ts. */
 
 import type { Actor, StopId, TaskGroup } from './storyTypes';
+import { actorLook } from './agents';
 
-export const ACTORS: Record<Actor, { name: string; icon: string; color: string }> = {
-  understander: { name: 'Understander', icon: '🔎', color: '#0ea5e9' },
-  planner: { name: 'Planner', icon: '🗺️', color: '#8b5cf6' },
-  builder: { name: 'Builder', icon: '🛠️', color: '#f59e0b' },
-  checks: { name: 'Automatic checks', icon: '✔️', color: '#64748b' },
-  checker: { name: 'Checker', icon: '🧪', color: '#10b981' },
-  app_tester: { name: 'App tester', icon: '📡', color: '#14b8a6' },
-  page_tester: { name: 'Page tester', icon: '🖥️', color: '#ec4899' },
-  releaser: { name: 'Releaser', icon: '🚀', color: '#6366f1' },
-  fryday: { name: 'FryDay', icon: '⚡', color: '#4f46e5' },
-  you: { name: 'You', icon: '🙋', color: '#4f46e5' },
-};
+/** Each chat actor's name, emoji and colour, from the one agent list (agents.ts). */
+export const ACTORS: Record<Actor, { name: string; icon: string; color: string; tint: string }> = Object.fromEntries(
+  (['understander', 'planner', 'builder', 'checks', 'checker', 'app_tester', 'page_tester', 'releaser', 'fryday', 'you'] as Actor[])
+    .map((a) => { const l = actorLook(a); return [a, { name: l.name, icon: l.emoji, color: l.color, tint: l.tint }]; }),
+) as Record<Actor, { name: string; icon: string; color: string; tint: string }>;
 
 export const STOPS: Array<{ id: StopId; name: string; icon: string }> = [
   { id: 'understand', name: 'Understand', icon: '🔎' },
@@ -40,7 +34,4 @@ export function ago(ms: number, now = Date.now()): string {
 export const fixedTimes = (n: number) => (n === 1 ? 'fixed once' : n === 2 ? 'fixed twice' : `fixed ${n} times`);
 
 /** An API error as one readable sentence. */
-export function readError(err: unknown): string {
-  const text = String(err instanceof Error ? err.message : err);
-  try { return (JSON.parse(text) as { error?: string }).error ?? text; } catch { return text; }
-}
+export { errorText as readError } from './data/apiError';

@@ -11,7 +11,7 @@ import { Send, CheckCircle, XCircle, AlertTriangle, MessageSquarePlus, Paperclip
 import clsx from 'clsx';
 import { transport } from '@transport';
 import { useSse, useCoreApi } from '../hooks/useSse';
-import { Button, Card, PageHeader, controlClass } from '../ui';
+import { Button, Card, PageHeader, controlClass, askConfirm } from '../ui';
 import { countedTokens, fmtTokens } from '../agents';
 
 type FeedKind = 'you' | 'fryday' | 'task' | 'approval' | 'info' | 'error';
@@ -60,13 +60,13 @@ const clock = () => new Date().toLocaleTimeString('en-IN', { hour: '2-digit', mi
 function TokenMeter({ usage }: { usage: DayUsage }) {
   return (
     <Card padding="sm" className="p-4">
-      <h2 className="mb-1 text-xs font-medium text-hud-dim">Tokens today</h2>
+      <h2 className="mb-1 text-xs font-medium text-muted">Tokens today</h2>
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <span className="text-xl font-semibold tabular-nums text-hud-cyan">{fmtTokens(countedTokens(usage))}</span>
-        <span className="text-xs tabular-nums text-hud-dim">
+        <span className="text-xl font-semibold tabular-nums text-accent">{fmtTokens(countedTokens(usage))}</span>
+        <span className="text-xs tabular-nums text-muted">
           in {fmtTokens(usage.inputTokens)} · out {fmtTokens(usage.outputTokens)} · cache write {fmtTokens(usage.cacheWriteTokens)}
         </span>
-        <span className="ml-auto text-xs tabular-nums text-hud-dim" title="Context reused from earlier turns; not counted toward a limit">{fmtTokens(usage.cacheReadTokens)} reused</span>
+        <span className="ml-auto text-xs tabular-nums text-muted" title="Context reused from earlier turns; not counted toward a limit">{fmtTokens(usage.cacheReadTokens)} reused</span>
       </div>
     </Card>
   );
@@ -75,14 +75,14 @@ function TokenMeter({ usage }: { usage: DayUsage }) {
 function ApprovalCard({ approval, onResolve }: { approval: Approval; onResolve: (id: string, decision: 'approved' | 'rejected') => void }) {
   const payload = (() => { try { return JSON.parse(approval.payload_json); } catch { return {}; } })();
   return (
-    <Card padding="sm" className="mb-2 border-hud-amber/50 p-4">
+    <Card padding="sm" className="mb-2 border-warn/50 p-4">
       <div className="flex flex-wrap items-start gap-3">
-        <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 flex-shrink-0 text-hud-amber" />
+        <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 flex-shrink-0 text-warn" />
         <div className="min-w-0 flex-1">
-          <div className="mb-1 text-xs font-medium text-hud-amber"><span className="font-mono">{approval.task_id}</span> · {approval.action === 'release_stg' ? 'Release' : approval.action === 'push_branch' ? 'Push' : approval.action === 'continue_budget' ? 'Token limit' : approval.action}</div>
-          <div className="text-sm text-hud-bright">{payload.summary ?? JSON.stringify(payload).slice(0, 80)}</div>
+          <div className="mb-1 text-xs font-medium text-warn"><span className="font-mono">{approval.task_id}</span> · {approval.action === 'release_stg' ? 'Release' : approval.action === 'push_branch' ? 'Push' : approval.action === 'continue_budget' ? 'Token limit' : approval.action}</div>
+          <div className="text-sm text-fg">{payload.summary ?? JSON.stringify(payload).slice(0, 80)}</div>
           {Array.isArray(payload.pushes) && payload.pushes.length > 0 && (
-            <ul className="mt-1 space-y-0.5 font-mono text-xs text-hud-dim">
+            <ul className="mt-1 space-y-0.5 font-mono text-xs text-muted">
               {(payload.pushes as string[]).map((p) => <li key={p}>pushes {p}</li>)}
             </ul>
           )}
@@ -98,12 +98,12 @@ function ApprovalCard({ approval, onResolve }: { approval: Approval; onResolve: 
 
 const KIND_LABEL: Record<FeedKind, string> = { you: 'You', fryday: 'FryDay', task: 'Task', approval: 'Approval', info: 'Info', error: 'Error' };
 const KIND_COLOR: Record<FeedKind, string> = {
-  you: 'text-hud-dim',
-  fryday: 'text-hud-bright',
-  task: 'text-hud-cyan',
-  approval: 'text-hud-amber',
-  info: 'text-hud-dim',
-  error: 'text-hud-red',
+  you: 'text-muted',
+  fryday: 'text-fg',
+  task: 'text-accent',
+  approval: 'text-warn',
+  info: 'text-muted',
+  error: 'text-danger',
 };
 
 export default function CommandDeck() {
@@ -226,7 +226,7 @@ export default function CommandDeck() {
     try {
       const ticket = approvals.find((a) => a.id === id);
       if (decision === 'approved' && ticket?.action === 'release_stg'
-        && !window.confirm('Approve this? It pushes to the shared remote. It can be reverted afterwards, not undone.')) return;
+        && !await askConfirm('Approve this? It pushes to the shared remote. It can be reverted afterwards, not undone.')) return;
       await api.post(`/approvals/${id}/resolve`, { decision });
     } catch (err) {
       add('error', `Approval failed: ${err instanceof Error ? err.message : err}`);
@@ -239,8 +239,8 @@ export default function CommandDeck() {
       onClick={() => setMode(m)}
       aria-pressed={mode === m}
       className={clsx(
-        'min-h-9 border px-3.5 text-sm font-medium transition-colors first:rounded-l-lg last:rounded-r-lg last:border-l-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60',
-        mode === m ? 'border-hud-cyan bg-hud-cyan/10 font-semibold text-hud-cyan' : 'border-hud-border bg-hud-surface text-hud-dim hover:text-hud-bright'
+        'min-h-9 border px-3.5 text-sm font-medium transition-colors first:rounded-l-lg last:rounded-r-lg last:border-l-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+        mode === m ? 'border-accent bg-accent/10 font-semibold text-accent' : 'border-line bg-surface text-muted hover:text-fg'
       )}
     >
       {label}
@@ -256,7 +256,7 @@ export default function CommandDeck() {
 
       {approvals.length > 0 && (
         <div>
-          <h2 className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-hud-amber">
+          <h2 className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-warn">
             <AlertTriangle aria-hidden className="h-4 w-4" /> {approvals.length} pending approval{approvals.length > 1 ? 's' : ''}
           </h2>
           {approvals.map((a) => (
@@ -269,21 +269,21 @@ export default function CommandDeck() {
         ref={feedRef}
         role="log"
         aria-label="Conversation and task log"
-        className="min-h-0 flex-1 space-y-2 overflow-y-auto rounded-2xl border border-hud-border bg-hud-surface p-4 text-sm shadow-card"
+        className="min-h-0 flex-1 space-y-2 overflow-y-auto rounded-2xl border border-line bg-surface p-4 text-sm shadow-card"
       >
         {feed.length === 0 && (
-          <p className="text-hud-dim">Nothing yet. Ask FryDay something, or queue a task.</p>
+          <p className="text-muted">Nothing yet. Ask FryDay something, or queue a task.</p>
         )}
         {feed.map((item) => (
           <div key={item.id} className="flex items-start gap-2">
-            <span className="flex-shrink-0 font-mono text-xs leading-5 text-hud-dim">{item.time}</span>
-            <span className={clsx('w-16 flex-shrink-0 text-xs font-semibold leading-5', item.kind === 'fryday' ? 'text-hud-cyan' : KIND_COLOR[item.kind])}>
+            <span className="flex-shrink-0 font-mono text-xs leading-5 text-muted">{item.time}</span>
+            <span className={clsx('w-16 flex-shrink-0 text-xs font-semibold leading-5', item.kind === 'fryday' ? 'text-accent' : KIND_COLOR[item.kind])}>
               {KIND_LABEL[item.kind]}
             </span>
-            <span className={clsx('flex-1 whitespace-pre-wrap break-words', KIND_COLOR[item.kind] === 'text-hud-dim' ? 'text-hud-bright' : KIND_COLOR[item.kind])}>{item.text}</span>
+            <span className={clsx('flex-1 whitespace-pre-wrap break-words', KIND_COLOR[item.kind] === 'text-muted' ? 'text-fg' : KIND_COLOR[item.kind])}>{item.text}</span>
           </div>
         ))}
-        {thinking > 0 && <div role="status" className="animate-pulse text-hud-cyan motion-reduce:animate-none">FryDay is working…</div>}
+        {thinking > 0 && <div role="status" className="animate-pulse text-accent motion-reduce:animate-none">FryDay is working…</div>}
         <div className="cursor-blink" />
       </div>
 
@@ -327,7 +327,7 @@ export default function CommandDeck() {
             Attach a PRD or notes (.md, .txt, .pdf)
           </Button>
           {files.map((f, i) => (
-            <span key={`${f.name}-${i}`} className="flex items-center gap-1 rounded-full border border-hud-cyan/40 px-2.5 py-1 text-xs text-hud-cyan">
+            <span key={`${f.name}-${i}`} className="flex items-center gap-1 rounded-full border border-accent/40 px-2.5 py-1 text-xs text-accent">
               <span className="font-mono">{f.name}</span>
               <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((prev) => prev.filter((_, n) => n !== i))}><X className="h-3 w-3" aria-hidden /></button>
             </span>

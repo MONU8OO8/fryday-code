@@ -1,5 +1,6 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { transport } from '@transport';
+import type { StreamStatus } from './transportTypes';
 
 export type SseHandler = (event: Record<string, unknown>) => void;
 
@@ -14,7 +15,22 @@ interface Shared {
 }
 const shared = new Map<string, Shared>();
 
-function subscribe(url: string, handler: { current: SseHandler }): () => void {
+/** The main stream's state, for the live pill and the offline banner. */
+const MAIN = '/api/events';
+let mainStatus: StreamStatus = 'connecting';
+const statusListeners = new Set<() => void>();
+const reconnectListeners = new Set<() => void>();
+
+function setMainStatus(next: StreamStatus): void {
+  const wasDown = mainStatus === 'reconnecting';
+  if (next === mainStatus) return;
+  mainStatus = next;
+  for (const l of statusListeners) l();
+  // Back after a drop: what changed meanwhile is replayed by core, but anything older is not.
+  if (wasDown && next === 'live') for (const l of reconnectListeners) l();
+}
+
+export function subscribe(url: string, handler: { current: SseHandler }): () => void {
   let entry = shared.get(url);
   if (!entry) {
     const handlers = new Set<{ current: SseHandler }>();
@@ -32,7 +48,7 @@ function subscribe(url: string, handler: { current: SseHandler }): () => void {
           console.error('event handler failed', err);
         }
       }
-    });
+    }, url === MAIN ? setMainStatus : undefined);
     entry = { close, handlers };
     shared.set(url, entry);
   }
@@ -57,17 +73,32 @@ export function useSse(url: string, onEvent: SseHandler, deps: unknown[] = []) {
     [url, ...deps]);
 }
 
+/** Whether the live stream is connected: 'live', 'connecting' or 'reconnecting'. */
+export function useStreamStatus(): StreamStatus {
+  return useSyncExternalStore((cb) => { statusListeners.add(cb); return () => statusListeners.delete(cb); }, () => mainStatus);
+}
+
+/** Calls `fn` each time the live stream comes back after a drop. */
+export function onReconnect(fn: () => void): () => void {
+  reconnectListeners.add(fn);
+  return () => reconnectListeners.delete(fn);
+}
+
 /**
  * Calls the core API (or, in the public demo build, its in-browser replay: see transportTypes.ts).
+ * The returned object is the same on every render, so it can sit in an effect's dependencies.
  */
-export function useCoreApi() {
-  const request = useCallback((method: string, path: string, body?: unknown) => transport.request(method, path, body), []);
+const api = {
+  get: (path: string) => transport.request('GET', path),
+  post: (path: string, body: unknown) => transport.request('POST', path, body),
+  patch: (path: string, body: unknown) => transport.request('PATCH', path, body),
+  put: (path: string, body: unknown) => transport.request('PUT', path, body),
+  del: (path: string) => transport.request('DELETE', path),
+};
+export type CoreApi = typeof api;
 
-  return {
-    get: (path: string) => request('GET', path),
-    post: (path: string, body: unknown) => request('POST', path, body),
-    patch: (path: string, body: unknown) => request('PATCH', path, body),
-    put: (path: string, body: unknown) => request('PUT', path, body),
-    del: (path: string) => request('DELETE', path),
-  };
+export function useCoreApi(): CoreApi {
+  return api;
 }
+
+export { api as coreApi };

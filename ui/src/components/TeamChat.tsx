@@ -45,7 +45,7 @@ export default function TeamChat({ taskId, items, now, busy, answeredBelow = nul
       {now && (
         <div className="flex gap-2 items-end chat-in">
           <Avatar actor={now.actor} />
-          <div className="rounded-2xl rounded-bl-sm bg-hud-border/50 px-3 py-2 text-sm text-hud-dim">
+          <div className="rounded-2xl rounded-bl-sm bg-line/50 px-3 py-2 text-sm text-muted">
             {now.actor === 'fryday' ? 'FryDay is reading what you wrote' : `${ACTORS[now.actor].name} is working`} <span className="typing ml-1"><span /><span /><span /></span>
           </div>
         </div>
@@ -69,12 +69,12 @@ function ChatItem({ taskId, item, fresh, busy, answeredBelow, onAnswer, onDecide
         <QuestionCard item={item} action={item.action} busy={busy} below={answeredBelow === item.action.questionId} onAnswer={onAnswer} />
       ) : (
         <div className={clsx('max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed',
-          mine ? 'rounded-br-sm bg-hud-cyan text-hud-onaccent' : item.kind === 'sendback' ? 'rounded-bl-sm bg-hud-amber/10 border border-hud-amber/30' : item.kind === 'outcome' ? 'rounded-bl-sm bg-hud-green/10 border border-hud-green/30' : 'rounded-bl-sm bg-hud-border/50')}>
+          mine ? 'rounded-br-sm bg-accent text-on-accent' : item.kind === 'sendback' ? 'rounded-bl-sm bg-warn/10 border border-warn/30' : item.kind === 'outcome' ? 'rounded-bl-sm bg-ok/10 border border-ok/30' : 'rounded-bl-sm bg-line/50')}>
           {!mine && <span className="font-semibold mr-1">{head}</span>}
           <RichText text={item.text} />
           {item.media && item.media.length > 0 && <MediaStrip media={item.media} />}
           {item.details && (
-            <Link to={`/home/${taskId}/details`} className={clsx('block mt-0.5 text-xs underline-offset-2 hover:underline', mine ? 'text-hud-onaccent/80' : 'text-hud-cyan')}>
+            <Link to={`/home/${taskId}/details`} className={clsx('block mt-0.5 text-xs underline-offset-2 hover:underline', mine ? 'text-on-accent/80' : 'text-accent')}>
               {item.details.label}
             </Link>
           )}
@@ -93,16 +93,16 @@ function RichText({ text }: { text: string }) {
 /** A task the Lead proposes in another project. Nothing starts until the owner presses Start. */
 function ProposalCard({ action, busy, onStartTask }: { action: Extract<StoryItem['action'], { kind: 'start_task' }>; busy: boolean; onStartTask: Props['onStartTask'] }) {
   return (
-    <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-hud-cyan/30 bg-hud-cyan/5 px-3.5 py-3 text-sm">
+    <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-accent/30 bg-accent/5 px-3.5 py-3 text-sm">
       <div className="font-semibold mb-1">A task for {action.projectName}</div>
       <p className="leading-relaxed"><RichText text={action.title} /></p>
-      <details className="mt-1.5 text-xs text-hud-dim">
-        <summary className="cursor-pointer text-hud-cyan">What the team there will be asked to do</summary>
+      <details className="mt-1.5 text-xs text-muted">
+        <summary className="cursor-pointer text-accent">What the team there will be asked to do</summary>
         <p className="mt-1 whitespace-pre-wrap leading-relaxed"><RichText text={action.description} /></p>
       </details>
       <div className="mt-2.5">
         {action.startedTaskId ? (
-          <Link to={`/home/${action.startedTaskId}`} className="text-hud-cyan underline underline-offset-2">Started as {action.startedTaskId}. Open it →</Link>
+          <Link to={`/home/${action.startedTaskId}`} className="text-accent underline underline-offset-2">Started as {action.startedTaskId}. Open it →</Link>
         ) : (
           <Button size="sm" disabled={busy || !onStartTask} onClick={() => onStartTask?.(action.messageId)}>Start this task</Button>
         )}
@@ -113,7 +113,7 @@ function ProposalCard({ action, busy, onStartTask }: { action: Extract<StoryItem
 
 function ApprovalCard({ item, action, busy, onDecide }: { item: StoryItem; action: Extract<StoryItem['action'], { kind: 'approve' }>; busy: boolean; onDecide: Props['onDecide'] }) {
   return (
-    <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-hud-amber/40 bg-hud-amber/10 px-3.5 py-3 text-sm">
+    <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm">
       <div className="font-semibold mb-1">{ACTORS[item.from].name} needs your OK</div>
       <p className="leading-relaxed">{action.plain}</p>
       <div className="flex flex-wrap items-center gap-2 mt-2.5">
@@ -121,8 +121,8 @@ function ApprovalCard({ item, action, busy, onDecide }: { item: StoryItem; actio
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => onDecide(action.approvalId, 'rejected')}>Not yet</Button>
       </div>
       {action.effects.length > 0 && (
-        <details className="mt-2 text-xs text-hud-dim">
-          <summary className="cursor-pointer text-hud-cyan">Technical details</summary>
+        <details className="mt-2 text-xs text-muted">
+          <summary className="cursor-pointer text-accent">Technical details</summary>
           <ul className="mt-1 list-disc pl-4 font-mono space-y-0.5">{action.effects.map((e) => <li key={e}>{e}</li>)}</ul>
         </details>
       )}
@@ -134,7 +134,7 @@ function QuestionCard({ item, action, busy, below, onAnswer }: { item: StoryItem
   const [text, setText] = useState('');
   const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) onAnswer(action.questionId, text.trim()); };
   return (
-    <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-hud-cyan/30 bg-hud-cyan/5 px-3.5 py-3 text-sm">
+    <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-accent/30 bg-accent/5 px-3.5 py-3 text-sm">
       <div className="font-semibold mb-1">{ACTORS[item.from].name} asks:</div>
       <p className="leading-relaxed"><RichText text={item.text} /></p>
       {action.options.length > 0 && (
@@ -145,9 +145,9 @@ function QuestionCard({ item, action, busy, below, onAnswer }: { item: StoryItem
         </div>
       )}
       {action.options.length === 0 && !action.freeText && (
-        <p className="mt-2 text-hud-dim">Add and confirm a project in <Link to="/setup/projects" className="text-hud-cyan underline">Setup</Link> first.</p>
+        <p className="mt-2 text-muted">Add and confirm a project in <Link to="/setup/projects" className="text-accent underline">Setup</Link> first.</p>
       )}
-      {action.freeText && below && <p className="mt-2 text-xs text-hud-dim">{action.options.length > 0 ? 'Tap an answer, or type your own in the box at the bottom.' : 'Type your answer in the box at the bottom.'}</p>}
+      {action.freeText && below && <p className="mt-2 text-xs text-muted">{action.options.length > 0 ? 'Tap an answer, or type your own in the box at the bottom.' : 'Type your answer in the box at the bottom.'}</p>}
       {action.freeText && !below && (
         <form onSubmit={submit} className="flex gap-2 mt-2">
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={action.options.length > 0 ? 'Or write your answer…' : 'Write your answer…'} aria-label="Your answer"

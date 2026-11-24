@@ -19,19 +19,19 @@ function Bars({ title, rows }: { title: string; rows: CostRow[] }) {
   const max = Math.max(...rows.map((r) => r.tokens), 1);
   return (
     <div>
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-hud-dim">{title}</h3>
-      {rows.length === 0 ? <p className="text-sm text-hud-dim">Nothing ran in this time.</p> : (
+      <h3 className="mb-2 text-micro font-semibold uppercase tracking-wide text-muted">{title}</h3>
+      {rows.length === 0 ? <p className="text-sm text-muted">Nothing ran in this time.</p> : (
         <ul className="space-y-2.5">
           {rows.map((r) => (
             <li key={r.key} className="text-sm">
               <div className="flex items-baseline gap-2">
-                <span className="min-w-0 flex-1 truncate text-hud-bright">{r.key}</span>
-                <span className="tabular-nums text-hud-bright">{fmtTokens(r.tokens)}</span>
+                <span className="min-w-0 flex-1 truncate text-fg">{r.key}</span>
+                <span className="tabular-nums text-fg">{fmtTokens(r.tokens)}</span>
               </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-hud-border/60">
-                <div className="h-full rounded-full bg-hud-cyan transition-all duration-700" style={{ width: `${(r.tokens / max) * 100}%` }} />
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line/60">
+                <div className="h-full rounded-full bg-accent transition-all duration-700" style={{ width: `${(r.tokens / max) * 100}%` }} />
               </div>
-              <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-hud-dim">
+              <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
                 <span>{r.runs} run{r.runs === 1 ? '' : 's'}</span>
                 <span>{minutes(r.minutes)} of agent time</span>
                 {r.reusedTokens > 0 && <span>{fmtTokens(r.reusedTokens)} reused</span>}
@@ -58,28 +58,28 @@ export default function CostAnalytics() {
   const total = cost?.byStage.reduce((n, r) => n + r.tokens, 0) ?? 0;
   const time = cost?.byStage.reduce((n, r) => n + r.minutes, 0) ?? 0;
   return (
-    <section className="rounded-2xl border border-hud-border bg-hud-surface p-4">
+    <section className="rounded-2xl border border-line bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Coins aria-hidden className="h-4 w-4 text-hud-amber" />
+        <Coins aria-hidden className="h-4 w-4 text-warn" />
         <h2 className="text-lg font-bold">Cost and time</h2>
-        {cost && <span className="text-sm text-hud-dim">{fmtTokens(total)} tokens · {minutes(time)} of agent time</span>}
+        {cost && <span className="text-sm text-muted">{fmtTokens(total)} tokens · {minutes(time)} of agent time</span>}
         <div className="ml-auto flex text-xs" role="group" aria-label="Time range">
           {RANGES.map((d) => (
             <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}
-              className={clsx('border px-2.5 py-1 first:rounded-l-lg last:rounded-r-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60',
-                days === d ? 'border-hud-cyan bg-hud-cyan/10 font-semibold text-hud-cyan' : 'border-hud-border text-hud-dim hover:text-hud-bright')}>
+              className={clsx('border px-2.5 py-1 first:rounded-l-lg last:rounded-r-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+                days === d ? 'border-accent bg-accent/10 font-semibold text-accent' : 'border-line text-muted hover:text-fg')}>
               {d} days
             </button>
           ))}
         </div>
       </div>
-      {failed ? <p className="text-sm text-hud-red">Could not load the figures. Is FryDay running?</p> : cost && (
+      {failed ? <p className="text-sm text-danger">Could not load the figures. Is FryDay running?</p> : cost && (
         <div className="grid gap-6 md:grid-cols-2">
           <Bars title="By stage" rows={cost.byStage} />
           <Bars title="By project" rows={cost.byProject} />
         </div>
       )}
-      <p className="mt-3 text-xs text-hud-dim">Tokens are input, output and cache writes. Agent time adds up each run, so agents working side by side count twice.</p>
+      <p className="mt-3 text-xs text-muted">Tokens are input, output and cache writes. Agent time adds up each run, so agents working side by side count twice.</p>
     </section>
   );
 }

@@ -96,10 +96,10 @@ export default function TeamStrip({ story }: { story: TaskStory }) {
         return (
           <li key={actor} ref={(el) => { if (el) spots.current.set(actor, el); else spots.current.delete(actor); }}
             className={clsx('flex flex-col items-center gap-1.5 w-[4.5rem] text-center transition-opacity duration-500', dim && 'opacity-40')}>
-            <span className={clsx('rounded-full', on && !waitsForYou && 'team-bob', on && (waitsForYou ? 'ring-2 ring-hud-amber ring-offset-2 ring-offset-hud-surface' : 'ring-2 ring-hud-cyan/50 ring-offset-2 ring-offset-hud-surface'))}>
+            <span className={clsx('rounded-full', on && !waitsForYou && 'team-bob', on && (waitsForYou ? 'ring-2 ring-warn ring-offset-2 ring-offset-surface' : 'ring-2 ring-accent/50 ring-offset-2 ring-offset-surface'))}>
               <Avatar actor={actor} size="lg" />
             </span>
-            <span className={clsx('text-xs leading-tight', on ? 'font-semibold text-hud-bright' : 'text-hud-dim')}>
+            <span className={clsx('text-xs leading-tight', on ? 'font-semibold text-fg' : 'text-muted')}>
               {ACTORS[actor].name}
               {on && <span className="sr-only">{waitsForYou ? ', waiting for you' : ', working now'}</span>}
               {dim && <span className="sr-only">, not reached yet</span>}

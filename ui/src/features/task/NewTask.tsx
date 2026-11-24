@@ -6,13 +6,13 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { transport } from '@transport';
-import { useCoreApi } from '../hooks/useSse';
+import { useCoreApi } from '../../hooks/useSse';
 import clsx from 'clsx';
 import { FileText, Plus, X } from 'lucide-react';
-import { STOPS, readError } from '../plain';
-import type { Actor, Gate, OverviewItem, Priority, StopId } from '../storyTypes';
-import { Avatar, Button, Field, PageHeader, cardClass, controlClass } from '../ui';
-import { useSystem } from '../hooks/useSystem';
+import { STOPS, readError } from '../../plain';
+import type { Actor, Gate, OverviewItem, Priority, StopId } from '../../storyTypes';
+import { Avatar, Button, Field, PageHeader, cardClass, controlClass } from '../../ui';
+import { useSystem } from '../../hooks/useSystem';
 import Welcome from './Welcome';
 
 /** Who does each step, for "How it works". */
@@ -131,7 +131,7 @@ export default function NewTask() {
 
   return (
     <div className={clsx(cardClass('lg'), 'h-full overflow-y-auto')}>
-      <Link to="/home" className="md:hidden text-sm text-hud-cyan mb-3 block">← All tasks</Link>
+      <Link to="/home" className="md:hidden text-sm text-accent mb-3 block">← All tasks</Link>
       <PageHeader title="What do you want done?" subtitle="Describe it in your own words. You can drop a document (PDF, Markdown or text) on the box." />
       <form onSubmit={start} onDragOver={(e) => e.preventDefault()} onDrop={drop} className="mt-5">
         <Field as="textarea" label="What do you want done" hideLabel value={text} onChange={(e) => setText(e.target.value)} rows={6}
@@ -140,11 +140,11 @@ export default function NewTask() {
         {files.length > 0 && (
           <ul aria-label="Attached documents" className="flex flex-wrap gap-2 mt-3">
             {files.map((f, i) => (
-              <li key={`${f.name}-${i}`} className="inline-flex items-center gap-1.5 text-xs rounded-full border border-hud-border bg-hud-bg pl-2.5 pr-1 py-1">
-                <FileText aria-hidden className="w-3.5 h-3.5 text-hud-dim" />
+              <li key={`${f.name}-${i}`} className="inline-flex items-center gap-1.5 text-xs rounded-full border border-line bg-canvas pl-2.5 pr-1 py-1">
+                <FileText aria-hidden className="w-3.5 h-3.5 text-muted" />
                 <span className="font-mono">{f.name}</span>
                 <button type="button" onClick={() => setFiles((all) => all.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`}
-                  className="rounded-full p-0.5 text-hud-dim hover:text-hud-bright hover:bg-hud-border/60"><X aria-hidden className="w-3 h-3" /></button>
+                  className="rounded-full p-0.5 text-muted hover:text-fg hover:bg-line/60"><X aria-hidden className="w-3 h-3" /></button>
               </li>
             ))}
           </ul>
@@ -172,14 +172,14 @@ export default function NewTask() {
           <div className="mt-4 space-y-4">
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" checked={several} onChange={(e) => setSeveral(e.target.checked)} disabled={projects.length < 2} className="mt-0.5" />
-              <span>It needs changes in several projects<span className="block text-xs text-hud-dim">One task per project, in the order you set. {projects.length < 2 ? 'Needs two confirmed projects.' : 'Without this, the Understander may still suggest a split.'}</span></span>
+              <span>It needs changes in several projects<span className="block text-xs text-muted">One task per project, in the order you set. {projects.length < 2 ? 'Needs two confirmed projects.' : 'Without this, the Understander may still suggest a split.'}</span></span>
             </label>
             {several ? (
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium mb-1">Parts</legend>
                 {parts.map((p, i) => (
-                  <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-hud-border p-2">
-                    <span className="text-xs text-hud-dim w-5">{i + 1}.</span>
+                  <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-line p-2">
+                    <span className="text-xs text-muted w-5">{i + 1}.</span>
                     <div className="w-44 shrink-0">
                       <select aria-label={`Project of part ${i + 1}`} value={p.repoId} onChange={(e) => setPart(i, { repoId: e.target.value })} className={controlClass()}>
                         <option value="">Choose a project</option>
@@ -205,7 +205,7 @@ export default function NewTask() {
                       </div>
                     )}
                     {parts.length > 2 && (
-                      <button type="button" aria-label={`Remove part ${i + 1}`} className="p-1 text-hud-dim hover:text-hud-bright"
+                      <button type="button" aria-label={`Remove part ${i + 1}`} className="p-1 text-muted hover:text-fg"
                         onClick={() => setParts((all) => all.filter((_, j) => j !== i).map((x) => ({ ...x, after: x.after === String(i) ? '' : x.after !== '' && Number(x.after) > i ? String(Number(x.after) - 1) : x.after })))}>
                         <X aria-hidden className="w-4 h-4" />
                       </button>
@@ -213,13 +213,13 @@ export default function NewTask() {
                   </div>
                 ))}
                 {parts.length < 6 && <Button variant="ghost" size="sm" onClick={() => setParts((all) => [...all, { repoId: '', title: '', after: '', gate: 'start' }])}><Plus aria-hidden className="w-3.5 h-3.5" />Add a part</Button>}
-                {files.length > 0 && <p className="text-xs text-hud-amber">Documents cannot be attached to a task split by hand yet; remove them or attach them to a part later.</p>}
+                {files.length > 0 && <p className="text-xs text-warn">Documents cannot be attached to a task split by hand yet; remove them or attach them to a part later.</p>}
               </fieldset>
             ) : (
               <>
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} className="mt-0.5" />
-                  <span>Start it automatically<span className="block text-xs text-hud-dim">FryDay starts it when a slot is free, by priority. Otherwise it starts now.</span></span>
+                  <span>Start it automatically<span className="block text-xs text-muted">FryDay starts it when a slot is free, by priority. Otherwise it starts now.</span></span>
                 </label>
                 <div>
                   <span className="text-sm font-medium">Waits for</span>
@@ -230,10 +230,10 @@ export default function NewTask() {
                         <li key={w.id} className="flex items-center gap-2 text-sm">
                           <span className="font-mono text-xs">{w.id}</span><span className="truncate max-w-[16rem]">{t?.title}</span>
                           <select aria-label={`How it waits for ${w.id}`} value={w.gate} onChange={(e) => setWaitsFor((all) => all.map((x, j) => (j === i ? { ...x, gate: e.target.value as Gate } : x)))}
-                            className="rounded-lg border border-hud-border bg-hud-surface text-xs px-1.5 py-1">
+                            className="rounded-lg border border-line bg-surface text-xs px-1.5 py-1">
                             {(Object.keys(GATE_LABEL) as Gate[]).map((g) => <option key={g} value={g}>{GATE_LABEL[g]}</option>)}
                           </select>
-                          <button type="button" aria-label={`Do not wait for ${w.id}`} onClick={() => setWaitsFor((all) => all.filter((_, j) => j !== i))} className="p-0.5 text-hud-dim"><X aria-hidden className="w-3.5 h-3.5" /></button>
+                          <button type="button" aria-label={`Do not wait for ${w.id}`} onClick={() => setWaitsFor((all) => all.filter((_, j) => j !== i))} className="p-0.5 text-muted"><X aria-hidden className="w-3.5 h-3.5" /></button>
                         </li>
                       );
                     })}
@@ -250,12 +250,12 @@ export default function NewTask() {
             )}
           </div>
         )}
-        {error && <p role="alert" className="text-sm text-hud-red mt-3">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger mt-3">{error}</p>}
       </form>
       <h2 className="text-sm font-semibold mt-10 mb-3">How it works</h2>
-      <ol className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center text-xs text-hud-dim">
+      <ol className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center text-xs text-muted">
         {STOPS.map((s, i) => (
-          <li key={s.id} className="flex flex-col items-center gap-1.5 rounded-xl border border-hud-border bg-hud-bg/60 px-2 py-3">
+          <li key={s.id} className="flex flex-col items-center gap-1.5 rounded-xl border border-line bg-canvas/60 px-2 py-3">
             <Avatar actor={WHO[s.id]} size="md" />
             <span><span className="sr-only">{i + 1}. </span>{s.name}</span>
           </li>

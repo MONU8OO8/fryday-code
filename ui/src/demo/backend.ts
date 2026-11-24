@@ -11,6 +11,7 @@
  * Setup writes change nothing and say so; unknown reads get empty data.
  */
 
+import { ApiError } from '../data/apiError';
 import type { Transport } from '../hooks/transportTypes';
 import recorded from './recording.json';
 
@@ -264,7 +265,7 @@ const FIXTURES: Record<string, () => Json> = {
 
 // ─── Requests ─────────────────────────────────────────────────────────────────
 
-const demoError = (text: string) => new Error(JSON.stringify({ error: text }));
+const demoError = (text: string) => new ApiError(400, 'demo', text);
 const NOT_SAVED = 'This is a demo: settings are not saved.';
 const ONLY_INSTALLED = 'This is a demo: that works in FryDay Code on your own computer.';
 const SETUP = /^\/(settings|notifications|deploy|runners|chat-inbound|connections|projects)(\/|$)/;
@@ -331,9 +332,10 @@ async function request(method: string, path: string, body?: unknown): Promise<an
   return method === 'GET' ? read(path) : write(method, path, body);
 }
 
-export const transport = {
+export const transport: Transport = {
   request,
-  openStream(url, onData) {
+  openStream(url, onData, onStatus) {
+    onStatus?.('live');
     const taskId = new URL(url, 'http://demo.invalid').searchParams.get('taskId');
     const listener = { taskId, onData };
     listeners.add(listener);
@@ -350,4 +352,4 @@ export const transport = {
       return new Response(err instanceof Error ? err.message : String(err), { status: 400 });
     }
   },
-} satisfies Transport;
+};

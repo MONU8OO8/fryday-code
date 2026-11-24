@@ -36,7 +36,7 @@ export default function Logo({ size = 28, wordmark = true, className }: LogoProp
   return (
     <span className={clsx('inline-flex items-center gap-2', className)}>
       <LogoMark size={size} />
-      <span className="font-bold tracking-tight text-hud-bright" style={{ fontSize: Math.max(14, Math.round(size * 0.55)) }}>FryDay Code</span>
+      <span className="font-bold tracking-tight text-fg" style={{ fontSize: Math.max(14, Math.round(size * 0.55)) }}>FryDay Code</span>
     </span>
   );
 }

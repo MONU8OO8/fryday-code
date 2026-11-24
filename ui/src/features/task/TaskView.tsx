@@ -7,16 +7,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
-import { useCoreApi, useSse } from '../hooks/useSse';
-import { useThrottle } from '../hooks/useThrottle';
-import type { TaskStory } from '../storyTypes';
-import { ACTORS, ago, readError } from '../plain';
-import { fmtTokens } from '../agents';
-import JourneyLine from '../components/JourneyLine';
-import TeamChat from '../components/TeamChat';
-import TeamStrip from '../components/TeamStrip';
-import BoardStrip from '../components/BoardStrip';
-import { Avatar, Button, EmptyState, PageHeader, buttonClass, cardClass, controlClass } from '../ui';
+import { useCoreApi, useSse } from '../../hooks/useSse';
+import { useThrottle } from '../../hooks/useThrottle';
+import type { TaskStory } from '../../storyTypes';
+import { ACTORS, ago, readError } from '../../plain';
+import { fmtTokens } from '../../agents';
+import JourneyLine from '../../components/JourneyLine';
+import TeamChat from '../../components/TeamChat';
+import TeamStrip from '../../components/TeamStrip';
+import BoardStrip from '../../components/BoardStrip';
+import { Avatar, Button, EmptyState, PageHeader, buttonClass, cardClass, controlClass, askConfirm } from '../../ui';
 
 export default function TaskView({ id }: { id: string }) {
   const api = useCoreApi();
@@ -49,22 +49,22 @@ export default function TaskView({ id }: { id: string }) {
   };
   const tryAgain = () => void act(async () => { await api.post(`/tasks/${encodeURIComponent(id)}/try-again`, { note: reply.trim() }); setReply(''); });
   const accept = () => void act(() => api.post(`/tasks/${encodeURIComponent(id)}/accept`, {}));
-  const stop = () => {
-    if (!window.confirm('Stop this task? Agents stop and open questions are withdrawn. Nothing already done is undone, and a build already running in Jenkins keeps running there.')) return;
+  const stop = async () => {
+    if (!await askConfirm('Stop this task? Agents stop and open questions are withdrawn. Nothing already done is undone, and a build already running in Jenkins keeps running there.')) return;
     void act(() => api.post(`/tasks/${encodeURIComponent(id)}/stop`, {}));
   };
 
   if (!story) {
     return (
       <div className={clsx(cardClass('md'), 'h-full')}>
-        <Link to="/home" className="md:hidden text-sm text-hud-cyan">← All tasks</Link>
+        <Link to="/home" className="md:hidden text-sm text-accent">← All tasks</Link>
         {error ? (
           <EmptyState title="Could not open this task" text={error}
             action={<Button variant="secondary" onClick={() => void load()}>Try again</Button>} />
         ) : (
           <div aria-busy="true" className="space-y-3 animate-pulse">
-            <div className="h-5 w-1/2 rounded-lg bg-hud-border/60" />
-            <div className="h-3 w-1/3 rounded-lg bg-hud-border/40" />
+            <div className="h-5 w-1/2 rounded-lg bg-line/60" />
+            <div className="h-3 w-1/3 rounded-lg bg-line/40" />
             <span className="sr-only">Loading the task…</span>
           </div>
         )}
@@ -83,7 +83,7 @@ export default function TaskView({ id }: { id: string }) {
     : null;
   return (
     <div className={clsx(cardClass('none'), 'flex flex-col h-full min-h-0 px-3 py-3 sm:px-6 sm:py-5')}>
-      <Link to="/board" className="md:hidden text-sm text-hud-cyan mb-1">← Board</Link>
+      <Link to="/board" className="md:hidden text-sm text-accent mb-1">← Board</Link>
       <PageHeader title={<span title={task.title} className="line-clamp-2 break-words">{task.title}</span>}
         subtitle={<>{story.board?.kind === 'initiative' ? `Split into ${story.board.children.length} tasks` : task.projectName ?? 'Project not chosen yet'} · started {ago(task.createdAt)} · {fmtTokens(task.budget.usedTokens)} of {fmtTokens(task.budget.limitTokens)} tokens</>}
         actions={<>
@@ -100,13 +100,13 @@ export default function TaskView({ id }: { id: string }) {
           onDropDependency={(dep) => void act(() => api.del(`/tasks/${encodeURIComponent(id)}/dependencies/${encodeURIComponent(dep)}`))} />
       )}
       {now && (
-        <div className="flex items-center gap-2.5 rounded-xl bg-hud-cyan/[0.07] border border-hud-cyan/15 px-3 py-2 text-sm mb-3">
+        <div className="flex items-center gap-2.5 rounded-xl bg-accent/[0.07] border border-accent/15 px-3 py-2 text-sm mb-3">
           <Avatar actor={now.actor} size="sm" />
           <span className="min-w-0"><b className="font-semibold">Right now:</b> {ACTORS[now.actor].name} — {now.text}.</span>
         </div>
       )}
       {yourTurn && (
-        <div role="status" className="flex items-center gap-2.5 rounded-xl bg-hud-amber/10 border border-hud-amber/40 px-3 py-2 text-sm mb-3">
+        <div role="status" className="flex items-center gap-2.5 rounded-xl bg-warn/10 border border-warn/40 px-3 py-2 text-sm mb-3">
           <Avatar actor="you" size="sm" />
           <span className="min-w-0"><b className="font-semibold">Your turn:</b> {yourTurn}</span>
         </div>
@@ -115,9 +115,9 @@ export default function TaskView({ id }: { id: string }) {
         onAnswer={(qid, answer) => void act(() => api.post(`/tasks/${encodeURIComponent(id)}/questions/${encodeURIComponent(qid)}/answer`, { answer }))}
         onDecide={(aid, decision) => void act(() => api.post(`/approvals/${encodeURIComponent(aid)}/resolve`, { decision }))}
         onStartTask={(mid) => void act(() => api.post(`/tasks/${encodeURIComponent(id)}/proposals/${mid}/start`, {}))} />
-      {error && <p role="alert" className="text-sm text-hud-red mt-2">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger mt-2">{error}</p>}
       {askAgain && !now && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hud-amber/40 bg-hud-amber/10 px-3.5 py-2.5 mt-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-2.5 mt-3 text-sm">
           <span className="flex-1 min-w-0">{askAgain === 'release' ? 'The change is ready. Ask me again when you want it put on staging.' : 'The staging server is not running this change yet.'}</span>
           <Button size="sm" disabled={busy} onClick={() => void act(() => api.post(`/tasks/${encodeURIComponent(id)}/${askAgain === 'release' ? 'approval' : 'deploy'}`, {}))}>
             {askAgain === 'release' ? 'Ask me again' : 'Deploy to staging'}
@@ -125,7 +125,7 @@ export default function TaskView({ id }: { id: string }) {
         </div>
       )}
       {choices ? (
-        <form onSubmit={(e) => { e.preventDefault(); tryAgain(); }} className="mt-3 rounded-xl border border-hud-amber/40 bg-hud-amber/10 px-3 py-2.5 text-sm shrink-0">
+        <form onSubmit={(e) => { e.preventDefault(); tryAgain(); }} className="mt-3 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2.5 text-sm shrink-0">
           <div className="flex gap-2">
             <input value={reply} onChange={(e) => setReply(e.target.value)} aria-label="What the team should do differently"
               placeholder="Optional: what to do differently, e.g. “skip the lint check”"
@@ -135,16 +135,16 @@ export default function TaskView({ id }: { id: string }) {
           {choices.accept && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
               <Button variant="success" size="sm" disabled={busy} onClick={accept}>Accept it as it is</Button>
-              <span className="text-xs text-hud-dim">You still approve before anything is pushed.</span>
+              <span className="text-xs text-muted">You still approve before anything is pushed.</span>
             </div>
           )}
         </form>
       ) : finished ? (
-        <p className="mt-4 pt-3 border-t border-hud-border text-sm text-hud-dim">
-          {story.discarded ? <>This task's work was discarded. <Link to="/home" className="text-hud-cyan underline">Start a new task</Link> to try again.</> : 'This task is finished.'}
+        <p className="mt-4 pt-3 border-t border-line text-sm text-muted">
+          {story.discarded ? <>This task's work was discarded. <Link to="/home" className="text-accent underline">Start a new task</Link> to try again.</> : 'This task is finished.'}
         </p>
       ) : (
-      <form onSubmit={send} className="mt-4 pt-4 border-t border-hud-border">
+      <form onSubmit={send} className="mt-4 pt-4 border-t border-line">
         <div className="flex gap-2">
           <input value={reply} onChange={(e) => setReply(e.target.value)}
             placeholder={openQuestion?.freeText ? 'Type your answer to the question above…' : 'Ask the team anything, or tell them what to change…'}
@@ -152,7 +152,7 @@ export default function TaskView({ id }: { id: string }) {
             className={clsx(controlClass(), 'flex-1 min-w-0')} />
           <Button type="submit" disabled={busy || !reply.trim()}>{openQuestion?.freeText ? 'Answer' : 'Send'}</Button>
         </div>
-        {!openQuestion && <p className="mt-1.5 text-xs text-hud-dim">FryDay reads it and answers here. If you ask for a change, it sends the work back to the Builder{story.canSendBack ? '' : ' once nothing else is running'}.</p>}
+        {!openQuestion && <p className="mt-1.5 text-xs text-muted">FryDay reads it and answers here. If you ask for a change, it sends the work back to the Builder{story.canSendBack ? '' : ' once nothing else is running'}.</p>}
       </form>
       )}
     </div>

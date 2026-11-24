@@ -13,7 +13,7 @@ interface Step { title: string; why: string; to: string; mark: Mark }
 export function BackToSetup({ children }: { children: ReactNode }) {
   return (
     <div>
-      <div className="mx-auto max-w-5xl px-4 pt-4 md:px-6"><Link to="/setup" className="rounded text-sm font-medium text-hud-cyan hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60">← Setup</Link></div>
+      <div className="mx-auto max-w-5xl px-4 pt-4 md:px-6"><Link to="/setup" className="rounded text-sm font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">← Setup</Link></div>
       {children}
     </div>
   );
@@ -57,34 +57,34 @@ export default function SetupView() {
   }, []);
   const steps = marks(conn, projects, notes, jenkins);
   const icon: Record<Mark, { Icon: typeof Circle; cls: string; label: string }> = {
-    checking: { Icon: Loader2, cls: 'animate-spin text-hud-dim motion-reduce:animate-none', label: 'Checking' },
-    done: { Icon: CheckCircle2, cls: 'text-hud-green', label: 'Done' },
-    todo: { Icon: Circle, cls: 'text-hud-amber', label: 'To do' },
-    optional: { Icon: CircleDashed, cls: 'text-hud-dim', label: 'Optional' },
-    unknown: { Icon: HelpCircle, cls: 'text-hud-dim', label: 'Could not check' },
+    checking: { Icon: Loader2, cls: 'animate-spin text-muted motion-reduce:animate-none', label: 'Checking' },
+    done: { Icon: CheckCircle2, cls: 'text-ok', label: 'Done' },
+    todo: { Icon: Circle, cls: 'text-warn', label: 'To do' },
+    optional: { Icon: CircleDashed, cls: 'text-muted', label: 'Optional' },
+    unknown: { Icon: HelpCircle, cls: 'text-muted', label: 'Could not check' },
   };
   return (
     <div className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
       <PageHeader title="Setup" subtitle="For your developer, once. Nothing here is needed day to day." />
-      {[conn, projects, notes, jenkins].includes(null) && <p role="alert" className="text-sm text-hud-red">Could not check some of the steps. Is FryDay running?</p>}
+      {[conn, projects, notes, jenkins].includes(null) && <p role="alert" className="text-sm text-danger">Could not check some of the steps. Is FryDay running?</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {steps.map((s) => {
           const { Icon, cls, label } = icon[s.mark];
           return (
-            <Link key={s.title} to={s.to} className={clsx(cardClass('md'), 'block transition-colors hover:border-hud-cyan/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hud-cyan/60')}>
-              <div className="flex items-center gap-2 font-semibold text-hud-bright">
+            <Link key={s.title} to={s.to} className={clsx(cardClass('md'), 'block transition-colors hover:border-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60')}>
+              <div className="flex items-center gap-2 font-semibold text-fg">
                 <Icon aria-hidden className={clsx('h-4 w-4 flex-shrink-0', cls)} /> {s.title}
                 <span className="sr-only"> ({label})</span>
               </div>
-              <div className="mt-1 text-sm text-hud-dim">{s.why}</div>
+              <div className="mt-1 text-sm text-muted">{s.why}</div>
               {(s.mark === 'optional' || s.mark === 'unknown' || s.mark === 'checking') && <Badge className="mt-2">{label}</Badge>}
             </Link>
           );
         })}
       </div>
       <div className="flex flex-wrap gap-4 text-sm">
-        <Link to="/agents" className="font-medium text-hud-cyan hover:underline">Agents</Link>
-        <Link to="/setup/console" className="font-medium text-hud-cyan hover:underline">Talk to FryDay (console)</Link>
+        <Link to="/agents" className="font-medium text-accent hover:underline">Agents</Link>
+        <Link to="/setup/console" className="font-medium text-accent hover:underline">Talk to FryDay (console)</Link>
       </div>
     </div>
   );

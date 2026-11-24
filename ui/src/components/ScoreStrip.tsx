@@ -43,7 +43,7 @@ function figures(role: string, c: Scorecard): Figure[] {
 }
 
 export default function ScoreStrip({ role, card }: { role: string; card: Scorecard | null | undefined }) {
-  if (!card || card.month.runs === 0) return <p className="text-xs text-hud-dim">No runs in the last 30 days.</p>;
+  if (!card || card.month.runs === 0) return <p className="text-xs text-muted">No runs in the last 30 days.</p>;
   const causes = card.month.failureCauses ?? [];
   return (
     <div className="space-y-2">
@@ -53,12 +53,12 @@ export default function ScoreStrip({ role, card }: { role: string; card: Scoreca
           const good = t && ((t === 'up') === (f.better === 'higher'));
           const Arrow = t === 'up' ? ArrowUpRight : ArrowDownRight;
           return (
-            <div key={f.label} className="rounded-lg border border-hud-border/70 px-2.5 py-1.5" title={f.title}>
-              <dt className="truncate text-[11px] text-hud-dim">{f.label}</dt>
+            <div key={f.label} className="rounded-lg border border-line/70 px-2.5 py-1.5" title={f.title}>
+              <dt className="truncate text-micro text-muted">{f.label}</dt>
               <dd className="flex items-baseline gap-1">
-                <span className="text-sm font-semibold tabular-nums text-hud-bright">{f.week === null ? '–' : f.show(f.week)}</span>
-                {t && <Arrow aria-label={good ? 'better than the month' : 'worse than the month'} className={clsx('h-3.5 w-3.5 self-center', good ? 'text-hud-green' : 'text-hud-red')} />}
-                <span className="ml-auto text-[11px] tabular-nums text-hud-dim" title="Last 30 days">{f.month === null ? '–' : f.show(f.month)}</span>
+                <span className="text-sm font-semibold tabular-nums text-fg">{f.week === null ? '–' : f.show(f.week)}</span>
+                {t && <Arrow aria-label={good ? 'better than the month' : 'worse than the month'} className={clsx('h-3.5 w-3.5 self-center', good ? 'text-ok' : 'text-danger')} />}
+                <span className="ml-auto text-micro tabular-nums text-muted" title="Last 30 days">{f.month === null ? '–' : f.show(f.month)}</span>
               </dd>
             </div>
           );
@@ -66,19 +66,19 @@ export default function ScoreStrip({ role, card }: { role: string; card: Scoreca
       </dl>
       {causes.length > 0 && (
         <div className="text-xs">
-          <span className="text-hud-dim">Sent back for: </span>
+          <span className="text-muted">Sent back for: </span>
           {causes.map((c, i) => (
-            <span key={c.cause} className="text-hud-bright" title={c.example ? `Latest: ${c.example}` : undefined}>
-              {i > 0 && <span className="text-hud-dim"> · </span>}{c.cause} <span className="text-hud-dim">×{c.count}</span>
+            <span key={c.cause} className="text-fg" title={c.example ? `Latest: ${c.example}` : undefined}>
+              {i > 0 && <span className="text-muted"> · </span>}{c.cause} <span className="text-muted">×{c.count}</span>
             </span>
           ))}
         </div>
       )}
       {role === 'coder' && card.month.lessonTrend && card.month.lessonTrend.withLessons.tasks > 0 && (
-        <p className="text-xs text-hud-dim" title="Last 30 days, first rounds only">
+        <p className="text-xs text-muted" title="Last 30 days, first rounds only">
           Passed first time with approved lessons:{' '}
-          <span className="text-hud-bright">{pct(card.month.lessonTrend.withLessons.firstRoundPassRate ?? 0)}</span> of {card.month.lessonTrend.withLessons.tasks}
-          {' '}· without: <span className="text-hud-bright">{card.month.lessonTrend.without.firstRoundPassRate === null ? '–' : pct(card.month.lessonTrend.without.firstRoundPassRate)}</span> of {card.month.lessonTrend.without.tasks}
+          <span className="text-fg">{pct(card.month.lessonTrend.withLessons.firstRoundPassRate ?? 0)}</span> of {card.month.lessonTrend.withLessons.tasks}
+          {' '}· without: <span className="text-fg">{card.month.lessonTrend.without.firstRoundPassRate === null ? '–' : pct(card.month.lessonTrend.without.firstRoundPassRate)}</span> of {card.month.lessonTrend.without.tasks}
         </p>
       )}
     </div>

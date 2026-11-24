@@ -27,11 +27,11 @@ export default function LessonsUsed({ taskId, version }: { taskId: string; versi
 
   if (used.length === 0) return null;
   return (
-    <section aria-label="Lessons used on this task" className="rounded-xl border border-hud-border p-4">
+    <section aria-label="Lessons used on this task" className="rounded-xl border border-line p-4">
       <div className="mb-2 flex items-center gap-2">
-        <GraduationCap aria-hidden className="h-4 w-4 text-hud-cyan" />
-        <h3 className="text-sm font-semibold text-hud-bright">Lessons used on this task</h3>
-        <Link to="/lessons" className="ml-auto text-xs text-hud-cyan hover:underline">All lessons</Link>
+        <GraduationCap aria-hidden className="h-4 w-4 text-accent" />
+        <h3 className="text-sm font-semibold text-fg">Lessons used on this task</h3>
+        <Link to="/lessons" className="ml-auto text-xs text-accent hover:underline">All lessons</Link>
       </div>
       <ul className="space-y-2 text-sm">
         {used.map((u) => {
@@ -39,7 +39,7 @@ export default function LessonsUsed({ taskId, version }: { taskId: string; versi
           return (
             <li key={`${u.lessonId}-${u.role}`} className="flex flex-wrap items-start gap-2">
               <Badge tone="accent">{look(u.role).name}</Badge>
-              <span className="flex-1 min-w-[12rem] text-hud-bright">{u.text}</span>
+              <span className="flex-1 min-w-[12rem] text-fg">{u.text}</span>
               {outcome ? <Badge tone={outcome.tone}>{outcome.label}</Badge> : <Badge>Task still open</Badge>}
             </li>
           );

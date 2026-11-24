@@ -5,8 +5,8 @@
 
 import { useState } from 'react';
 import clsx from 'clsx';
-import { Button, Field } from '../ui';
-import { useCoreApi } from '../hooks/useSse';
+import { Button, Field } from '../../ui';
+import { useCoreApi } from '../../hooks/useSse';
 
 export interface Deployer {
   job: string;
@@ -65,13 +65,13 @@ export default function DeployerFields({ kind, value, hasStaging, onChange }: {
   };
 
   return (
-    <fieldset className="rounded-xl border border-hud-border p-4 space-y-3">
-      <legend className="px-1.5 text-sm font-semibold text-hud-bright">Deploying staging</legend>
-      <label className={clsx('flex items-start gap-2 text-sm text-hud-bright', !hasStaging && 'opacity-60')}>
-        <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-hud-cyan" checked={on} disabled={!hasStaging} onChange={(e) => onChange(e.target.checked ? 'jenkins' : null, e.target.checked ? d : null)} />
+    <fieldset className="rounded-xl border border-line p-4 space-y-3">
+      <legend className="px-1.5 text-sm font-semibold text-fg">Deploying staging</legend>
+      <label className={clsx('flex items-start gap-2 text-sm text-fg', !hasStaging && 'opacity-60')}>
+        <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-accent" checked={on} disabled={!hasStaging} onChange={(e) => onChange(e.target.checked ? 'jenkins' : null, e.target.checked ? d : null)} />
         <span>
           After a merge into staging, offer to deploy it with a Jenkins job.{' '}
-          <span className="text-hud-dim">{hasStaging ? 'Every deploy still needs your yes. Set up Jenkins itself on the Connections page.' : 'Give the project a staging branch first.'}</span>
+          <span className="text-muted">{hasStaging ? 'Every deploy still needs your yes. Set up Jenkins itself on the Connections page.' : 'Give the project a staging branch first.'}</span>
         </span>
       </label>
       {on && (
@@ -92,7 +92,7 @@ export default function DeployerFields({ kind, value, hasStaging, onChange }: {
             <Button variant="secondary" size="sm" disabled={checking || !d.job.trim()} onClick={check}>
               {checking ? 'Asking Jenkins…' : 'Check this job (read only)'}
             </Button>
-            {checked && <span role="status" className={clsx('text-xs', checked.ok ? 'text-hud-green' : 'text-hud-red')}>{checked.text}</span>}
+            {checked && <span role="status" className={clsx('text-xs', checked.ok ? 'text-ok' : 'text-danger')}>{checked.text}</span>}
           </div>
         </>
       )}

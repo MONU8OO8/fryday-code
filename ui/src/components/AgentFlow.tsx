@@ -44,18 +44,18 @@ const R = 23;
 /** Where arcs under the row start, below the labels. */
 const ARC_TOP = CY + R + 40;
 
-/** A theme colour (the hud.* tokens in index.css), so the picture reads in light and dark. */
-const v = (name: string, alpha?: number) => (alpha === undefined ? `rgb(var(--hud-${name}))` : `rgb(var(--hud-${name}) / ${alpha})`);
+/** A theme colour (the tokens in index.css), so the picture reads in light and dark. */
+const v = (name: string, alpha?: number) => (alpha === undefined ? `rgb(var(--${name}))` : `rgb(var(--${name}) / ${alpha})`);
 /** The same colour, thinned out against the page. */
 const tint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 
 const STATE_STROKE: Record<FlowNodeState, string> = {
-  idle: v('dim', 0.5),
+  idle: v('muted', 0.5),
   active: '',
-  waiting: v('amber'),
-  done: v('green'),
-  failed: v('red'),
-  skipped: v('dim', 0.5),
+  waiting: v('warn'),
+  done: v('ok'),
+  failed: v('danger'),
+  skipped: v('muted', 0.5),
 };
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -92,10 +92,10 @@ export default function AgentFlow({ flow, selected, onSelect, liveText }: {
       aria-label={`Task flow. ${current ? `Now with the ${nodeOf(current.node).label}.` : 'Not moving.'} ${flow.nodes.map((n) => `${n.label}: ${n.state}${n.detail ? `, ${n.detail}` : ''}`).join('. ')}`}>
       <defs>
         <marker id="flow-arrow-red" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: v('red') }} />
+          <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: v('danger') }} />
         </marker>
         <marker id="flow-arrow-cyan" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: v('cyan') }} />
+          <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: v('accent') }} />
         </marker>
       </defs>
 
@@ -105,7 +105,7 @@ export default function AgentFlow({ flow, selected, onSelect, liveText }: {
         const passed = next.state !== 'idle' && next.state !== 'skipped' && n.state !== 'idle';
         return (
           <line key={`track-${n.id}`} x1={xs[n.id] + R + 4} y1={CY} x2={xs[next.id] - R - 4} y2={CY}
-            style={{ stroke: passed ? v('green', 0.45) : v('border') }} strokeWidth={2} strokeDasharray={next.state === 'skipped' || n.state === 'skipped' ? '3 5' : undefined} />
+            style={{ stroke: passed ? v('ok', 0.45) : v('line') }} strokeWidth={2} strokeDasharray={next.state === 'skipped' || n.state === 'skipped' ? '3 5' : undefined} />
         );
       })}
 
@@ -117,15 +117,15 @@ export default function AgentFlow({ flow, selected, onSelect, liveText }: {
         const d = arcPath(xs[e.from], xs[e.to], depth);
         return (
           <g key={`arc-${e.at}-${i}`} opacity={isNow ? 1 : 0.4}>
-            <path d={d} fill="none" style={{ stroke: red ? v('red') : v('cyan') }} strokeWidth={isNow ? 2.2 : 1.4}
+            <path d={d} fill="none" style={{ stroke: red ? v('danger') : v('accent') }} strokeWidth={isNow ? 2.2 : 1.4}
               className={isNow && motion ? 'flow-dash' : undefined} markerEnd={`url(#flow-arrow-${red ? 'red' : 'cyan'})`} />
             {e.round !== null && (
-              <text x={(xs[e.from] + xs[e.to]) / 2} y={ARC_TOP + depth * 0.75 + 13} textAnchor="middle" fontSize={10} style={{ fill: red ? v('red') : v('cyan') }}>
+              <text x={(xs[e.from] + xs[e.to]) / 2} y={ARC_TOP + depth * 0.75 + 13} textAnchor="middle" fontSize={10} style={{ fill: red ? v('danger') : v('accent') }}>
                 {red ? `round ${e.round} sent back` : 'back'}
               </text>
             )}
             {isNow && motion && (
-              <circle r={4.5} style={{ fill: red ? v('red') : v('cyan') }}>
+              <circle r={4.5} style={{ fill: red ? v('danger') : v('accent') }}>
                 <animateMotion dur="1.6s" repeatCount="indefinite" path={d} />
               </circle>
             )}
@@ -160,23 +160,23 @@ export default function AgentFlow({ flow, selected, onSelect, liveText }: {
           <g key={n.id} onClick={() => onSelect(n.id)} style={{ cursor: 'pointer' }} opacity={n.state === 'skipped' ? 0.45 : 1}
             role="button" aria-pressed={selected === n.id} aria-label={`${n.label}: ${n.state}`} tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(n.id); } }}>
-            {selected === n.id && <circle cx={x} cy={CY} r={R + 7} fill="none" style={{ stroke: v('cyan', 0.5) }} strokeWidth={1.5} />}
+            {selected === n.id && <circle cx={x} cy={CY} r={R + 7} fill="none" style={{ stroke: v('accent', 0.5) }} strokeWidth={1.5} />}
             {lit && motion && <circle key={`ring-${current?.since}`} cx={x} cy={CY} r={R} fill="none" style={{ stroke }} strokeWidth={2} className="flow-ring" />}
             {lit && motion && <circle key={`burst-${current?.since}`} cx={x} cy={CY} r={R} style={{ fill: stroke }} className="flow-burst" />}
             <circle cx={x} cy={CY} r={R} style={{ fill: lit ? tint(stroke, 13) : v('surface'), stroke }} strokeWidth={lit ? 2.5 : 1.6}
               strokeDasharray={n.state === 'skipped' ? '3 4' : undefined} />
-            <Icon x={x - 10} y={CY - 10} width={20} height={20} color={dim ? v('dim') : lit ? stroke : look(n.id).color} strokeWidth={1.8} />
-            {n.state === 'done' && <circle cx={x + R * 0.72} cy={CY + R * 0.72} r={6} style={{ fill: v('green'), stroke: v('surface') }} strokeWidth={2} />}
-            {n.state === 'failed' && <circle cx={x + R * 0.72} cy={CY + R * 0.72} r={6} style={{ fill: v('red'), stroke: v('surface') }} strokeWidth={2} />}
+            <Icon x={x - 10} y={CY - 10} width={20} height={20} color={dim ? v('muted') : lit ? stroke : look(n.id).color} strokeWidth={1.8} />
+            {n.state === 'done' && <circle cx={x + R * 0.72} cy={CY + R * 0.72} r={6} style={{ fill: v('ok'), stroke: v('surface') }} strokeWidth={2} />}
+            {n.state === 'failed' && <circle cx={x + R * 0.72} cy={CY + R * 0.72} r={6} style={{ fill: v('danger'), stroke: v('surface') }} strokeWidth={2} />}
             {n.runs > 1 && (
               <g>
-                <rect x={x + R * 0.45} y={CY - R - 6} width={20} height={13} rx={6.5} style={{ fill: v('border') }} />
-                <text x={x + R * 0.45 + 10} y={CY - R + 4} textAnchor="middle" fontSize={9} style={{ fill: v('bright') }}>×{n.runs}</text>
+                <rect x={x + R * 0.45} y={CY - R - 6} width={20} height={13} rx={6.5} style={{ fill: v('line') }} />
+                <text x={x + R * 0.45 + 10} y={CY - R + 4} textAnchor="middle" fontSize={9} style={{ fill: v('fg') }}>×{n.runs}</text>
               </g>
             )}
             <text x={x} y={CY + R + 17} textAnchor="middle" fontSize={12} fontWeight={lit ? 700 : 500}
-              style={{ fill: dim ? v('dim') : v('bright') }} textDecoration={n.state === 'skipped' ? 'line-through' : undefined}>{n.label}</text>
-            <text x={x} y={CY + R + 31} textAnchor="middle" fontSize={10} style={{ fill: n.state === 'failed' ? v('red') : v('dim') }}>
+              style={{ fill: dim ? v('muted') : v('fg') }} textDecoration={n.state === 'skipped' ? 'line-through' : undefined}>{n.label}</text>
+            <text x={x} y={CY + R + 31} textAnchor="middle" fontSize={10} style={{ fill: n.state === 'failed' ? v('danger') : v('muted') }}>
               {n.state === 'active' ? 'working' : n.state === 'waiting' ? 'waiting for you' : n.detail}
             </text>
           </g>
@@ -198,7 +198,7 @@ export default function AgentFlow({ flow, selected, onSelect, liveText }: {
             <line x1={x} y1={30} x2={x} y2={CY - R - 3} style={{ stroke: strokeOf(node) }} strokeOpacity={0.6} strokeDasharray="2 3" />
             <foreignObject x={left} y={2} width={w} height={28}>
               <div className="flow-bubble flex h-full items-center gap-1.5 truncate rounded-lg border px-2 text-xs"
-                style={{ borderColor: tint(strokeOf(node), 55), background: v('surface'), color: v('bright') }}>
+                style={{ borderColor: tint(strokeOf(node), 55), background: v('surface'), color: v('fg') }}>
                 <span aria-hidden className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full motion-reduce:animate-none" style={{ background: strokeOf(node) }} />
                 <span className="truncate">{text}</span>
               </div>

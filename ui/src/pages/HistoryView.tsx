@@ -20,16 +20,16 @@ export default function HistoryView() {
     <div className="max-w-4xl mx-auto p-3 sm:p-6 space-y-4 sm:space-y-6">
       <section>
         <h1 className="text-xl font-bold mb-3">Finished tasks</h1>
-        {failed ? <p className="text-sm text-hud-red">Could not load your tasks. Is FryDay running?</p> : tasks.length === 0 ? <p className="text-sm text-hud-dim">Nothing finished yet.</p> : (
-          <div className="rounded-2xl bg-hud-surface border border-hud-border divide-y divide-hud-border">
+        {failed ? <p className="text-sm text-danger">Could not load your tasks. Is FryDay running?</p> : tasks.length === 0 ? <p className="text-sm text-muted">Nothing finished yet.</p> : (
+          <div className="rounded-2xl bg-surface border border-line divide-y divide-line">
             {tasks.map((t) => (
-              <Link key={t.id} to={`/home/${t.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-hud-bg">
+              <Link key={t.id} to={`/home/${t.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-canvas">
                 <span className="text-lg">{t.journey.finished === 'live' || t.journey.finished === 'on_staging' ? '🚀' : t.journey.finished === 'handed_over' ? '📦' : '⏹️'}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-semibold truncate">{t.title}</span>
-                  <span className="block text-xs text-hud-dim">{t.line}{t.projectName ? ` · ${t.projectName}` : ''}{t.journey.sendbacks ? ` · ${fixedTimes(t.journey.sendbacks)}` : ''}</span>
+                  <span className="block text-xs text-muted">{t.line}{t.projectName ? ` · ${t.projectName}` : ''}{t.journey.sendbacks ? ` · ${fixedTimes(t.journey.sendbacks)}` : ''}</span>
                 </span>
-                <span className="text-xs text-hud-dim text-right">{fmtTokens(t.usedTokens)} tokens · {ago(t.updatedAt)}</span>
+                <span className="text-xs text-muted text-right">{fmtTokens(t.usedTokens)} tokens · {ago(t.updatedAt)}</span>
               </Link>
             ))}
           </div>

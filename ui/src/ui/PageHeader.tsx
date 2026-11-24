@@ -18,8 +18,8 @@ export default function PageHeader({ title, subtitle, actions, level = 1, classN
   return (
     <div className={clsx('flex flex-wrap items-start gap-x-4 gap-y-2', className)}>
       <div className="min-w-[min(100%,14rem)] flex-1">
-        <Heading className={clsx('font-semibold tracking-tight text-hud-bright', level === 1 ? 'text-xl' : 'text-lg')}>{title}</Heading>
-        {subtitle && <p className="mt-1 text-sm text-hud-dim">{subtitle}</p>}
+        <Heading className={clsx('text-fg', level === 1 ? 'text-title' : 'text-heading')}>{title}</Heading>
+        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

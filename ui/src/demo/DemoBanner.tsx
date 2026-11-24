@@ -41,19 +41,19 @@ export default function DemoBanner() {
 
   return (
     <>
-      <div role="note" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5 text-xs text-hud-dim bg-hud-cyan/[0.07] border-b border-hud-cyan/20 flex-shrink-0">
+      <div role="note" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5 text-xs text-muted bg-accent/[0.07] border-b border-accent/20 flex-shrink-0">
         <Badge tone="accent">Live demo</Badge>
         <span>Stand-in agents replay a recorded task. Install FryDay Code to run real agents on your code.</span>
         <span className="flex items-center gap-3">
-          <a href={import.meta.env.BASE_URL} className="font-semibold text-hud-cyan hover:underline">About FryDay Code</a>
-          <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="font-semibold text-hud-cyan hover:underline">GitHub</a>
+          <a href={import.meta.env.BASE_URL} className="font-semibold text-accent hover:underline">About FryDay Code</a>
+          <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">GitHub</a>
           {phase !== 'idle' && (
             <Button variant="ghost" size="sm" onClick={() => void replay()} icon={<RotateCcw aria-hidden className="w-3.5 h-3.5" />}>Replay</Button>
           )}
         </span>
       </div>
       {notice && (
-        <div role="status" aria-live="polite" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 max-w-[90vw] rounded-xl border border-hud-border bg-hud-surface px-4 py-2.5 text-sm text-hud-bright shadow-lg flow-in">
+        <div role="status" aria-live="polite" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 max-w-[90vw] rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-fg shadow-lg flow-in">
           {notice.text}
         </div>
       )}

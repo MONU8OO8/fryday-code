@@ -1,37 +1,64 @@
 /**
- * How each agent (and each step core does itself) looks everywhere in the UI: its name,
- * colour and icon. One place, so the flow, the Agents page and Settings agree.
+ * The one list of who works on a task: each agent (and each step core does itself), with its
+ * name, what it does, its icon and its colour. The flow, the chat, the Agents page, Settings and
+ * the board all read it, so they always agree.
+ *
+ * Ids are core's role ids. The chat speaks of actors (story.ts); actorLook() maps them here.
+ * Colours are the --agent-* variables in index.css, so they change with light and dark.
  */
 
 import { FileSearch, ClipboardList, CodeXml, ListChecks, Eye, ServerCog, Monitor, User, Rocket, MessageCircle, Wrench, GitMerge, Lightbulb, type LucideIcon } from 'lucide-react';
+import type { Actor } from './storyTypes';
+
+export type RoleId = 'analyst' | 'planner' | 'coder' | 'checks' | 'reviewer' | 'api_tester' | 'ui_tester' | 'owner' | 'release' | 'deploy' | 'fryday' | 'reflector' | 'system';
 
 export interface AgentLook {
+  id: RoleId;
   name: string;
   /** What it does, in a few words. */
   job: string;
-  /** Hex, for SVG and inline styles. */
-  color: string;
   icon: LucideIcon;
+  /** For the simple chat's small markers. */
+  emoji: string;
+  /** CSS colour (a theme variable): use in style={{ color }} or style={{ fill }}, not in SVG attributes. */
+  color: string;
+  /** The same colour, faint: a background behind the icon. */
+  tint: string;
 }
 
-export const AGENT_LOOK: Record<string, AgentLook> = {
-  analyst:    { name: 'Understander', job: 'understands the task',           color: '#0ea5e9', icon: FileSearch },
-  planner:    { name: 'Planner',      job: 'design and acceptance criteria', color: '#8b5cf6', icon: ClipboardList },
-  coder:      { name: 'Builder',      job: 'writes the change',              color: '#d97706', icon: CodeXml },
-  checks:     { name: 'Automatic checks', job: "the project's own tests",    color: '#64748b', icon: ListChecks },
-  reviewer:   { name: 'Checker',      job: 'reads the change',               color: '#059669', icon: Eye },
-  tester:     { name: 'Checker',      job: 'reads the change',               color: '#059669', icon: Eye },
-  api_tester: { name: 'App tester',   job: 'uses the running service',       color: '#0d9488', icon: ServerCog },
-  ui_tester:  { name: 'Page tester',  job: 'uses the pages in a browser',    color: '#db2777', icon: Monitor },
-  owner:      { name: 'You',          job: 'answers and approves',           color: '#4f46e5', icon: User },
-  release:    { name: 'Releaser',     job: 'push and merge into staging',    color: '#6366f1', icon: GitMerge },
-  deploy:     { name: 'Deploy',       job: 'Jenkins deploys staging',        color: '#65a30d', icon: Rocket },
-  fryday:     { name: 'FryDay',       job: 'answers you in chat',            color: '#4f46e5', icon: MessageCircle },
-  reflector:  { name: 'Reflector',    job: 'proposes lessons after a task',  color: '#a855f7', icon: Lightbulb },
-  system:     { name: 'System',       job: 'small internal runs',            color: '#64748b', icon: Wrench },
+const make = (id: RoleId, name: string, job: string, icon: LucideIcon, emoji: string): AgentLook =>
+  ({ id, name, job, icon, emoji, color: `rgb(var(--agent-${id}))`, tint: `rgb(var(--agent-${id}) / 0.14)` });
+
+export const AGENTS: Record<RoleId, AgentLook> = {
+  analyst: make('analyst', 'Understander', 'understands the task', FileSearch, '🔎'),
+  planner: make('planner', 'Planner', 'design and acceptance criteria', ClipboardList, '🗺️'),
+  coder: make('coder', 'Builder', 'writes the change', CodeXml, '🛠️'),
+  checks: make('checks', 'Automatic checks', "the project's own tests", ListChecks, '✔️'),
+  reviewer: make('reviewer', 'Checker', 'reads the change', Eye, '🧪'),
+  api_tester: make('api_tester', 'App tester', 'uses the running service', ServerCog, '📡'),
+  ui_tester: make('ui_tester', 'Page tester', 'uses the pages in a browser', Monitor, '🖥️'),
+  owner: make('owner', 'You', 'answers and approves', User, '🙋'),
+  release: make('release', 'Releaser', 'push and merge into staging', GitMerge, '🚀'),
+  deploy: make('deploy', 'Deploy', 'Jenkins deploys staging', Rocket, '🚀'),
+  fryday: make('fryday', 'Lead', 'FryDay: talks with you and keeps the board', MessageCircle, '⚡'),
+  reflector: make('reflector', 'Reflector', 'proposes lessons after a task', Lightbulb, '💡'),
+  system: make('system', 'System', 'small internal runs', Wrench, '⚙️'),
 };
 
-export const look = (role: string): AgentLook => AGENT_LOOK[role] ?? { name: role, job: '', color: '#64748b', icon: Wrench };
+/** Other names core uses for the same agent. */
+const ALIAS: Record<string, RoleId> = { tester: 'reviewer' };
+
+export const look = (role: string): AgentLook =>
+  AGENTS[(ALIAS[role] ?? role) as RoleId] ?? { ...AGENTS.system, name: role, job: '' };
+
+const ROLE_OF_ACTOR: Record<Actor, RoleId> = {
+  understander: 'analyst', planner: 'planner', builder: 'coder', checks: 'checks', checker: 'reviewer',
+  app_tester: 'api_tester', page_tester: 'ui_tester', releaser: 'release', fryday: 'fryday', you: 'owner',
+};
+
+/** The look of an actor named in the chat. The chat says "FryDay" for the Lead. */
+export const actorLook = (actor: Actor): AgentLook =>
+  actor === 'fryday' ? { ...AGENTS.fryday, name: 'FryDay' } : AGENTS[ROLE_OF_ACTOR[actor]];
 
 /** 950, 12.3k, 1.2M — the same short form core writes (formatTokens in core/src/pipeline/plainWords.ts). */
 export function fmtTokens(n: number): string {

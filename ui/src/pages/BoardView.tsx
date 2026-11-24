@@ -123,7 +123,7 @@ export default function BoardView() {
       <div className="flex flex-wrap gap-2 items-center" role="search">
         <label className="relative w-full sm:w-56">
           <span className="sr-only">Search tasks</span>
-          <Search aria-hidden className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-hud-dim" />
+          <Search aria-hidden className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className={clsx(controlClass(), 'pl-9')} />
         </label>
         <div className="flex-1 min-w-[7.5rem] sm:flex-none sm:w-48">
@@ -145,7 +145,7 @@ export default function BoardView() {
             <option value="mine">Your tasks</option>
           </select>
         </div>
-        {error && <p role="alert" className="text-sm text-hud-red">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </div>
 
       {failed && (
@@ -157,7 +157,7 @@ export default function BoardView() {
 
       {initiatives.length > 0 && (
         <section aria-labelledby="initiatives" className="flex-shrink-0">
-          <h2 id="initiatives" className="flex items-center gap-2 text-xs font-semibold text-hud-dim mb-2"><Layers aria-hidden className="w-3.5 h-3.5" />Initiatives</h2>
+          <h2 id="initiatives" className="flex items-center gap-2 text-xs font-semibold text-muted mb-2"><Layers aria-hidden className="w-3.5 h-3.5" />Initiatives</h2>
           <ul className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
             {initiatives.map((t) => <InitiativeCard key={t.id} item={t} parts={(t.board?.children ?? []).map((c) => byId.get(c)).filter((c): c is OverviewItem => !!c)} />)}
           </ul>
@@ -172,8 +172,8 @@ export default function BoardView() {
           return (
             <button key={col.id} type="button" role="tab" aria-selected={active} onClick={() => setPhoneCol(col.id)}
               className={clsx('relative flex-shrink-0 rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors',
-                active ? 'text-hud-onaccent font-semibold' : col.id === 'needs_you' && n ? 'text-hud-amber' : 'text-hud-dim')}>
-              {active && <motion.span layoutId="col-pill" className="absolute inset-0 rounded-full bg-hud-cyan" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                active ? 'text-on-accent font-semibold' : col.id === 'needs_you' && n ? 'text-warn' : 'text-muted')}>
+              {active && <motion.span layoutId="col-pill" className="absolute inset-0 rounded-full bg-accent" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
               <span className="relative">{col.title} {n}</span>
             </button>
           );
@@ -189,10 +189,10 @@ export default function BoardView() {
             return (
               <section key={col.id} aria-labelledby={`col-${col.id}`}
                 className={clsx('flex-col min-h-0 rounded-2xl border p-2', col.id === phoneCol ? 'flex' : 'hidden md:flex',
-                  col.id === 'needs_you' && list.length ? 'border-hud-amber/40 bg-hud-amber/[0.04]' : 'border-hud-border bg-hud-bg/60')}>
+                  col.id === 'needs_you' && list.length ? 'border-warn/40 bg-warn/[0.04]' : 'border-line bg-canvas/60')}>
                 <h2 id={`col-${col.id}`} className="flex items-baseline gap-2 px-1.5 pt-1 pb-2 text-sm font-semibold">
-                  {col.title}<span className="text-xs font-normal text-hud-dim">{list.length}</span>
-                  <span className="ml-auto text-[11px] font-normal text-hud-dim truncate">{col.hint}</span>
+                  {col.title}<span className="text-xs font-normal text-muted">{list.length}</span>
+                  <span className="ml-auto text-micro font-normal text-muted truncate">{col.hint}</span>
                 </h2>
                 <ul className="flex-1 min-h-0 overflow-y-auto space-y-2 px-0.5 pb-1">
                   {visible.map((t, i) => (
@@ -201,8 +201,8 @@ export default function BoardView() {
                       canDown={col.id === 'backlog' && i < list.length - 1 && priorityOf(list[i + 1]!) === priorityOf(t)}
                       onMove={(by) => move(t.id, by)} onBoard={(c) => setBoard(t.id, c)} onStart={() => start(t.id)} />
                   ))}
-                  {list.length === 0 && <li className="px-1.5 py-6 text-center text-xs text-hud-dim">Nothing here</li>}
-                  {list.length > visible.length && <li className="px-1.5 text-xs text-hud-dim"><Link to="/history" className="text-hud-cyan">{list.length - visible.length} more in History</Link></li>}
+                  {list.length === 0 && <li className="px-1.5 py-6 text-center text-xs text-muted">Nothing here</li>}
+                  {list.length > visible.length && <li className="px-1.5 text-xs text-muted"><Link to="/history" className="text-accent">{list.length - visible.length} more in History</Link></li>}
                 </ul>
               </section>
             );
@@ -225,27 +225,27 @@ function TaskCard({ item: t, backlog, canUp, canDown, onMove, onBoard, onStart }
     // A card that changes column glides to its new place (the same card, matched by its id).
     <motion.li layout="position" layoutId={`card-${t.id}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-      className={clsx('rounded-xl border bg-hud-surface px-3 py-2.5 shadow-card hover:shadow-md transition-shadow', t.group === 'needs_you' ? 'border-hud-amber/40' : 'border-hud-border')}>
+      className={clsx('rounded-xl border bg-surface px-3 py-2.5 shadow-card hover:shadow-md transition-shadow', t.group === 'needs_you' ? 'border-warn/40' : 'border-line')}>
       <div className="flex items-start gap-1.5">
         <Badge tone={p.tone} className="flex-shrink-0">{p.label}</Badge>
-        {b?.bug && <span title="A bug FryDay found and filed" className="flex-shrink-0 mt-0.5 text-hud-red"><Bug aria-label="Bug" className="w-3.5 h-3.5" /></span>}
-        <Link to={`/home/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold leading-snug line-clamp-2 hover:text-hud-cyan focus-visible:outline-none focus-visible:underline">
+        {b?.bug && <span title="A bug FryDay found and filed" className="flex-shrink-0 mt-0.5 text-danger"><Bug aria-label="Bug" className="w-3.5 h-3.5" /></span>}
+        <Link to={`/home/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold leading-snug line-clamp-2 hover:text-accent focus-visible:outline-none focus-visible:underline">
           {t.title}
         </Link>
       </div>
-      <div className="mt-1 text-xs text-hud-dim line-clamp-2">{t.line}</div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-hud-dim">
+      <div className="mt-1 text-xs text-muted line-clamp-2">{t.line}</div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-micro text-muted">
         <span className="font-mono">{t.id}</span>
         {t.projectName && <span>· {t.projectName}</span>}
-        {b?.parent && <Link to={`/home/${b.parent.id}`} title={b.parent.title} className="inline-flex items-center gap-0.5 text-hud-cyan"><Layers aria-hidden className="w-3 h-3" />{b.parent.id}</Link>}
-        {b?.autoStart && backlog && <span className="inline-flex items-center gap-0.5 text-hud-green"><Zap aria-hidden className="w-3 h-3" />auto</span>}
+        {b?.parent && <Link to={`/home/${b.parent.id}`} title={b.parent.title} className="inline-flex items-center gap-0.5 text-accent"><Layers aria-hidden className="w-3 h-3" />{b.parent.id}</Link>}
+        {b?.autoStart && backlog && <span className="inline-flex items-center gap-0.5 text-ok"><Zap aria-hidden className="w-3 h-3" />auto</span>}
       </div>
       {b?.bug && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="text-hud-dim">Found by {b.bug.foundBy}{b.bug.foundIn ? <> in <Link to={`/home/${b.bug.foundIn}`} className="text-hud-cyan">{b.bug.foundIn}</Link></> : null}</span>
-          {b.bug.reproduced === 'yes' && <span className="rounded-full border border-hud-red/30 px-1.5 py-0.5 text-hud-red">reproduced</span>}
-          {b.bug.reproduced === 'no' && <span className="rounded-full border border-hud-green/30 px-1.5 py-0.5 text-hud-green">not reproduced</span>}
-          {b.bug.reproduced === 'pending' && <span className="rounded-full border border-hud-border px-1.5 py-0.5 text-hud-dim">to reproduce</span>}
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-micro">
+          <span className="text-muted">Found by {b.bug.foundBy}{b.bug.foundIn ? <> in <Link to={`/home/${b.bug.foundIn}`} className="text-accent">{b.bug.foundIn}</Link></> : null}</span>
+          {b.bug.reproduced === 'yes' && <span className="rounded-full border border-danger/30 px-1.5 py-0.5 text-danger">reproduced</span>}
+          {b.bug.reproduced === 'no' && <span className="rounded-full border border-ok/30 px-1.5 py-0.5 text-ok">not reproduced</span>}
+          {b.bug.reproduced === 'pending' && <span className="rounded-full border border-line px-1.5 py-0.5 text-muted">to reproduce</span>}
         </div>
       )}
       {b && b.dependsOn.length > 0 && (
@@ -253,8 +253,8 @@ function TaskCard({ item: t, backlog, canUp, canDown, onMove, onBoard, onStart }
           {b.dependsOn.map((d) => (
             <li key={d.id}>
               <Link to={`/home/${d.id}`} title={`${d.gate === 'start' ? 'Starts after' : d.gate === 'release' ? 'Goes to staging after' : 'Related to'} ${d.title}`}
-                className={clsx('inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] border',
-                  d.met ? 'border-hud-green/30 text-hud-green' : 'border-hud-amber/40 text-hud-amber')}>
+                className={clsx('inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-micro border',
+                  d.met ? 'border-ok/30 text-ok' : 'border-warn/40 text-warn')}>
                 <Link2 aria-hidden className="w-3 h-3" />{d.id}{d.gate === 'release' ? ' · staging' : d.gate === 'link' ? ' · related' : ''}
               </Link>
             </li>
@@ -263,29 +263,29 @@ function TaskCard({ item: t, backlog, canUp, canDown, onMove, onBoard, onStart }
       )}
       {b?.agent && actor && (
         <div className="mt-2 flex items-center gap-1.5 text-xs">
-          <Avatar actor={actor} size="sm" /><span className="font-medium">{b.agent.who}</span><span className="text-hud-dim">working · since {ago(b.agent.since)}</span>
+          <Avatar actor={actor} size="sm" /><span className="font-medium">{b.agent.who}</span><span className="text-muted">working · since {ago(b.agent.since)}</span>
         </div>
       )}
       {t.group !== 'done' && !backlog && <JourneyLine journey={t.journey} compact />}
       {backlog && b && (
         <div className="mt-2 flex items-center gap-1">
           <select aria-label={`Priority of ${t.id}`} value={b.priority} onChange={(e) => onBoard({ priority: e.target.value as Priority })}
-            className="rounded-lg border border-hud-border bg-hud-surface text-xs px-1.5 py-1">
+            className="rounded-lg border border-line bg-surface text-xs px-1.5 py-1">
             {(Object.keys(PRIORITY) as Priority[]).map((k) => <option key={k} value={k}>{PRIORITY[k].label}</option>)}
           </select>
           <button type="button" onClick={() => onBoard({ autoStart: !b.autoStart })} aria-pressed={b.autoStart}
             title={b.autoStart ? 'FryDay starts it when a slot is free and what it waits for is done' : 'Start it automatically'}
-            className={clsx('rounded-lg border px-1.5 py-1 text-xs', b.autoStart ? 'border-hud-green/40 text-hud-green bg-hud-green/10' : 'border-hud-border text-hud-dim')}>
+            className={clsx('rounded-lg border px-1.5 py-1 text-xs', b.autoStart ? 'border-ok/40 text-ok bg-ok/10' : 'border-line text-muted')}>
             <Zap aria-hidden className="w-3 h-3 inline" /> Auto
           </button>
           {!b.autoStart && (
-            <button type="button" onClick={onStart} className="rounded-lg border border-hud-border px-1.5 py-1 text-xs text-hud-cyan" title="Start it now">
+            <button type="button" onClick={onStart} className="rounded-lg border border-line px-1.5 py-1 text-xs text-accent" title="Start it now">
               <Play aria-hidden className="w-3 h-3 inline" /> Start
             </button>
           )}
           <span className="ml-auto flex">
-            <button type="button" disabled={!canUp} onClick={() => onMove(-1)} aria-label={`Move ${t.id} up`} className="p-1 rounded text-hud-dim disabled:opacity-30 hover:text-hud-bright"><ArrowUp aria-hidden className="w-3.5 h-3.5" /></button>
-            <button type="button" disabled={!canDown} onClick={() => onMove(1)} aria-label={`Move ${t.id} down`} className="p-1 rounded text-hud-dim disabled:opacity-30 hover:text-hud-bright"><ArrowDown aria-hidden className="w-3.5 h-3.5" /></button>
+            <button type="button" disabled={!canUp} onClick={() => onMove(-1)} aria-label={`Move ${t.id} up`} className="p-1 rounded text-muted disabled:opacity-30 hover:text-fg"><ArrowUp aria-hidden className="w-3.5 h-3.5" /></button>
+            <button type="button" disabled={!canDown} onClick={() => onMove(1)} aria-label={`Move ${t.id} down`} className="p-1 rounded text-muted disabled:opacity-30 hover:text-fg"><ArrowDown aria-hidden className="w-3.5 h-3.5" /></button>
           </span>
         </div>
       )}
@@ -297,23 +297,23 @@ function InitiativeCard({ item: t, parts }: { item: OverviewItem; parts: Overvie
   const done = parts.filter((p) => p.state === 'deployed' || (p.group === 'done' && p.state !== 'failed')).length;
   const p = PRIORITY[priorityOf(t)];
   return (
-    <li className={clsx(cardClass('sm'), t.group === 'needs_you' && 'border-hud-amber/40')}>
+    <li className={clsx(cardClass('sm'), t.group === 'needs_you' && 'border-warn/40')}>
       <div className="flex items-start gap-2">
         <Badge tone={p.tone}>{p.label}</Badge>
-        <Link to={`/home/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold line-clamp-2 hover:text-hud-cyan">{t.title}</Link>
-        <span className="text-xs text-hud-dim tabular-nums">{done}/{parts.length}</span>
+        <Link to={`/home/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold line-clamp-2 hover:text-accent">{t.title}</Link>
+        <span className="text-xs text-muted tabular-nums">{done}/{parts.length}</span>
       </div>
-      <div className="mt-1 text-xs text-hud-dim">{t.line}</div>
-      <div className="mt-2 h-1.5 rounded-full bg-hud-border/60 overflow-hidden" aria-hidden>
-        <div className="h-full bg-hud-green rounded-full" style={{ width: `${parts.length ? (done / parts.length) * 100 : 0}%` }} />
+      <div className="mt-1 text-xs text-muted">{t.line}</div>
+      <div className="mt-2 h-1.5 rounded-full bg-line/60 overflow-hidden" aria-hidden>
+        <div className="h-full bg-ok rounded-full" style={{ width: `${parts.length ? (done / parts.length) * 100 : 0}%` }} />
       </div>
       <JourneyLine journey={t.journey} compact />
       <ul aria-label="Parts" className="mt-2 flex flex-wrap gap-1.5">
         {parts.map((c) => (
           <li key={c.id}>
             <Link to={`/home/${c.id}`} title={`${c.title}: ${c.line}`}
-              className={clsx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
-                c.state === 'deployed' ? 'border-hud-green/30 text-hud-green' : c.group === 'needs_you' ? 'border-hud-amber/40 text-hud-amber' : c.state === 'failed' ? 'border-hud-red/30 text-hud-red' : 'border-hud-border text-hud-dim')}>
+              className={clsx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-micro',
+                c.state === 'deployed' ? 'border-ok/30 text-ok' : c.group === 'needs_you' ? 'border-warn/40 text-warn' : c.state === 'failed' ? 'border-danger/30 text-danger' : 'border-line text-muted')}>
               {c.id}{c.projectName ? ` · ${c.projectName}` : ''}
             </Link>
           </li>

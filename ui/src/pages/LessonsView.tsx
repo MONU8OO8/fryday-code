@@ -14,6 +14,7 @@ import { useThrottle } from '../hooks/useThrottle';
 import { ago } from '../plain';
 import { look } from '../agents';
 import { Badge, Button, EmptyState, PageHeader, cardClass, controlClass } from '../ui';
+import { errorText } from '../data/apiError';
 
 const ROLES = ['analyst', 'planner', 'coder', 'tester'] as const;
 type Role = (typeof ROLES)[number];
@@ -36,7 +37,6 @@ interface Lesson {
 }
 interface Lessons { proposed: Lesson[]; active: Lesson[]; retired: Lesson[]; projects: Record<string, string> }
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const SOURCE: Record<Lesson['source'], string> = { reflector: 'Proposed by the Reflector', core: "From FryDay's own records" };
 
 export default function LessonsView() {
@@ -46,7 +46,7 @@ export default function LessonsView() {
 
   const load = () => api.get('/lessons').then((d: Partial<Lessons>) => {
     setData({ proposed: d.proposed ?? [], active: d.active ?? [], retired: d.retired ?? [], projects: d.projects ?? {} });
-  }).catch((err) => setError(message(err)));
+  }).catch((err) => setError(errorText(err)));
   useEffect(() => { void load(); }, []);
   const reload = useThrottle(() => { void load(); }, 1000);
   useSse('/api/events', (ev) => { if (ev['type'] === 'lessons_updated') reload(); });
@@ -57,7 +57,7 @@ export default function LessonsView() {
       await fn();
       await load();
     } catch (err) {
-      setError(message(err));
+      setError(errorText(err));
     }
   };
   const decide = (id: number, to: 'active' | 'rejected' | 'retired') => act(() => api.post(`/lessons/${id}/decide`, { to }));
@@ -68,7 +68,7 @@ export default function LessonsView() {
   return (
     <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-5">
       <PageHeader title="Lessons" subtitle="What the agents learned from earlier tasks. Nothing here reaches an agent until you approve it." />
-      {error && <p role="alert" className="text-sm text-hud-red">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
 
       {empty && (
         <div className={cardClass('none')}>
@@ -79,7 +79,7 @@ export default function LessonsView() {
 
       {data && data.proposed.length > 0 && (
         <section aria-label="Waiting for you" className="space-y-3">
-          <h2 className="text-sm font-semibold text-hud-bright">Waiting for you <span className="text-hud-dim font-normal">({data.proposed.length})</span></h2>
+          <h2 className="text-sm font-semibold text-fg">Waiting for you <span className="text-muted font-normal">({data.proposed.length})</span></h2>
           {data.proposed.map((l) => (
             <Proposed key={l.id} lesson={l} scope={scope(l)}
               onApprove={() => void decide(l.id, 'active')}
@@ -91,13 +91,13 @@ export default function LessonsView() {
 
       {data && data.active.length > 0 && (
         <section aria-label="Active lessons" className="space-y-3">
-          <h2 className="text-sm font-semibold text-hud-bright">Active <span className="text-hud-dim font-normal">({data.active.length})</span></h2>
-          <div className={clsx(cardClass('none'), 'divide-y divide-hud-border/60')}>
+          <h2 className="text-sm font-semibold text-fg">Active <span className="text-muted font-normal">({data.active.length})</span></h2>
+          <div className={clsx(cardClass('none'), 'divide-y divide-line/60')}>
             {data.active.map((l) => (
               <div key={l.id} className="p-4 space-y-2">
                 <Meta lesson={l} scope={scope(l)} />
-                <p className="text-sm text-hud-bright">{l.text}</p>
-                <div className="flex flex-wrap items-center gap-3 text-xs text-hud-dim">
+                <p className="text-sm text-fg">{l.text}</p>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
                   <span>Given {l.uses} time{l.uses === 1 ? '' : 's'}</span>
                   <span title="Tasks that got it and passed their first round">Helped {l.helped}</span>
                   <span title="Tasks that got it and still hit the failure it came from">Did not help {l.hurt}</span>
@@ -112,12 +112,12 @@ export default function LessonsView() {
 
       {data && data.retired.length > 0 && (
         <details className={clsx(cardClass('sm'), 'text-sm')}>
-          <summary className="cursor-pointer text-hud-dim">Retired ({data.retired.length})</summary>
+          <summary className="cursor-pointer text-muted">Retired ({data.retired.length})</summary>
           <ul className="mt-3 space-y-3">
             {data.retired.map((l) => (
               <li key={l.id} className="space-y-1">
                 <Meta lesson={l} scope={scope(l)} />
-                <p className="text-hud-dim">{l.text}</p>
+                <p className="text-muted">{l.text}</p>
                 <Button size="sm" variant="ghost" onClick={() => void decide(l.id, 'active')}>Make active again</Button>
               </li>
             ))}
@@ -134,7 +134,7 @@ function Meta({ lesson, scope }: { lesson: Lesson; scope: string }) {
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <Badge tone="accent">For the {agent.name}</Badge>
       <Badge>{scope}</Badge>
-      <span className="text-hud-dim">{SOURCE[lesson.source]} · {ago(lesson.createdAt)}</span>
+      <span className="text-muted">{SOURCE[lesson.source]} · {ago(lesson.createdAt)}</span>
     </div>
   );
 }
@@ -160,14 +160,14 @@ function Proposed({ lesson, scope, onApprove, onReject, onSave }: {
           <textarea aria-label="Lesson" rows={3} value={text} onChange={(e) => setText(e.target.value)} className={controlClass()} maxLength={400} />
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-2">
-              <span className="text-hud-dim">For the</span>
+              <span className="text-muted">For the</span>
               <span className="w-40">
                 <select aria-label="Agent" value={role} onChange={(e) => setRole(e.target.value as Role)} className={controlClass()}>
                   {ROLES.map((r) => <option key={r} value={r}>{look(r).name}</option>)}
                 </select>
               </span>
             </label>
-            <label className="flex items-center gap-2 text-hud-dim">
+            <label className="flex items-center gap-2 text-muted">
               <input type="checkbox" checked={global} onChange={(e) => setGlobal(e.target.checked)} disabled={lesson.projectId === null} />
               Every project
             </label>
@@ -178,16 +178,16 @@ function Proposed({ lesson, scope, onApprove, onReject, onSave }: {
           </div>
         </form>
       ) : (
-        <p className="text-sm text-hud-bright">{lesson.text}</p>
+        <p className="text-sm text-fg">{lesson.text}</p>
       )}
       {lesson.evidence.length > 0 && (
         <div className="text-xs">
-          <p className="text-hud-dim mb-1">Why</p>
+          <p className="text-muted mb-1">Why</p>
           <ul className="space-y-1">
             {lesson.evidence.map((e, i) => (
               <li key={i} className="flex gap-2">
-                <Link to={`/tasks/${encodeURIComponent(e.taskId)}`} className="text-hud-cyan hover:underline shrink-0">{e.taskId}{e.round ? `, round ${e.round}` : ''}</Link>
-                <span className="text-hud-dim break-words">{e.what}</span>
+                <Link to={`/tasks/${encodeURIComponent(e.taskId)}`} className="text-accent hover:underline shrink-0">{e.taskId}{e.round ? `, round ${e.round}` : ''}</Link>
+                <span className="text-muted break-words">{e.what}</span>
               </li>
             ))}
           </ul>

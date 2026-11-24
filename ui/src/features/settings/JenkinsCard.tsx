@@ -5,16 +5,13 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { Rocket } from 'lucide-react';
-import { useCoreApi } from '../hooks/useSse';
-import { Button, Card, Field } from '../ui';
+import { useCoreApi } from '../../hooks/useSse';
+import { Button, Card, Field, askConfirm } from '../../ui';
 import ConnectionHead from './ConnectionHead';
+import { errorText } from '../../data/apiError';
 
 interface Status { configured: boolean; baseUrl: string | null; user: string | null }
 
-function message(err: unknown): string {
-  const text = String(err instanceof Error ? err.message : err);
-  try { return (JSON.parse(text) as { error?: string }).error ?? text; } catch { return text; }
-}
 
 export default function JenkinsCard() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -30,7 +27,7 @@ export default function JenkinsCard() {
   const api = useCoreApi();
 
   useEffect(() => {
-    api.get('/deploy/jenkins').then((d) => { setStatus(d.jenkins); setBaseUrl(d.jenkins.baseUrl ?? ''); setUser(d.jenkins.user ?? ''); }).catch((e) => setError(message(e)));
+    api.get('/deploy/jenkins').then((d) => { setStatus(d.jenkins); setBaseUrl(d.jenkins.baseUrl ?? ''); setUser(d.jenkins.user ?? ''); }).catch((e) => setError(errorText(e)));
     // Claude Code may already have an MCP server for Jenkins: then there is nothing to type.
     api.get('/deploy/jenkins/mcp').then((d) => setMcpServer(d.server)).catch(() => setMcpServer(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -38,7 +35,7 @@ export default function JenkinsCard() {
 
   const run = async (work: () => Promise<string>) => {
     setBusy(true); setError(''); setInfo('');
-    try { setInfo(await work()); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+    try { setInfo(await work()); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -67,8 +64,8 @@ export default function JenkinsCard() {
     setStatus(d.jenkins); setBaseUrl(d.jenkins.baseUrl ?? ''); setUser(d.jenkins.user ?? ''); setToken('');
     return `Taken from the "${d.server}" MCP server and checked: Jenkins knows you as ${d.user}.`;
   });
-  const remove = () => {
-    if (!window.confirm('Forget the Jenkins address and token? Deploys stop being offered until it is set up again.')) return;
+  const remove = async () => {
+    if (!await askConfirm('Forget the Jenkins address and token? Deploys stop being offered until it is set up again.')) return;
     void run(async () => { const d = await api.del('/deploy/jenkins'); setStatus(d.jenkins); return 'Removed.'; });
   };
 
@@ -77,11 +74,11 @@ export default function JenkinsCard() {
     <Card>
       <ConnectionHead icon={<Rocket className="h-4 w-4" />} title="Jenkins" optional tone={on ? 'ok' : 'neutral'}
         state={on ? `Set up: ${status!.user} @ ${status!.baseUrl}` : 'Not set up'} />
-      <p className="mt-2 text-sm text-hud-bright">
+      <p className="mt-2 text-sm text-fg">
         Deploys staging after a merge, for projects that name a Jenkins job (Projects page). Every deploy needs your yes, each staging prompt in the pipeline is asked of you, and a prompt about production is never answered.
       </p>
       {mcpServer && (
-        <div className="mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-hud-cyan/30 bg-hud-cyan/5 px-3 py-2.5">
+        <div className="mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2.5">
           <span className="flex-1 min-w-0 text-sm">
             Claude Code already talks to Jenkins through its <b className="font-semibold">{mcpServer}</b> server.
             FryDay can use the same address and token, so you do not keep a second copy here.
@@ -103,11 +100,11 @@ export default function JenkinsCard() {
           <Button variant="ghost" onClick={remove} disabled={busy}>Remove</Button>
         </div>
       )}
-      <p className="mt-2 text-xs text-hud-dim">
+      <p className="mt-2 text-xs text-muted">
         Use a Jenkins user that may build the staging jobs and nothing more if you can. The token is kept in a file only you can read, is not shown again, and no agent can read it.
       </p>
-      {info && <p role="status" className="mt-1 text-xs text-hud-green">{info}</p>}
-      {error && <p role="alert" className="mt-1 text-sm text-hud-red">{error}</p>}
+      {info && <p role="status" className="mt-1 text-xs text-ok">{info}</p>}
+      {error && <p role="alert" className="mt-1 text-sm text-danger">{error}</p>}
     </Card>
   );
 }

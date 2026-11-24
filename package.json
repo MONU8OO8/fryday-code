@@ -2,7 +2,7 @@
   "name": "fryday-code",
   "version": "1.0.0",
   "private": true,
-  "description": "FryDay Code — a local multi-agent software developer: plan, code, check, review, and release with your approval",
+  "description": "FryDay Code \u2014 a local multi-agent software developer: plan, code, check, review, and release with your approval",
   "scripts": {
     "setup": "npm --prefix core install && npm --prefix ui install && npm --prefix ui run build",
     "start": "npm --prefix core start",
@@ -23,7 +23,8 @@
     "intake": "npm --prefix core run intake",
     "redteam:verify": "npm --prefix core run redteam:verify",
     "verify": "npm --prefix core run verify",
-    "deploy-check": "npm --prefix core run deploy-check"
+    "deploy-check": "npm --prefix core run deploy-check",
+    "test:ui": "npm --prefix ui test"
   },
   "engines": {
     "node": ">=22.12"

@@ -19,10 +19,10 @@ export default function EmptyState({ icon, title, text, action, compact = false,
   return (
     <div className={clsx('flex flex-col items-center text-center', compact ? 'px-3 py-6' : 'px-6 py-12', className)}>
       {icon && (
-        <div aria-hidden className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-hud-cyan/10 text-hud-cyan">{icon}</div>
+        <div aria-hidden className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent">{icon}</div>
       )}
-      <p className="text-sm font-semibold text-hud-bright">{title}</p>
-      {text && <p className="mt-1 max-w-sm text-sm text-hud-dim">{text}</p>}
+      <p className="text-sm font-semibold text-fg">{title}</p>
+      {text && <p className="mt-1 max-w-sm text-sm text-muted">{text}</p>}
       {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
