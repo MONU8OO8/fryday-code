@@ -30,4 +30,5 @@ export const keys = {
   health: ['health'] as const,
   system: ['system'] as const,
   chatInbound: ['chat-inbound'] as const,
+  activity: ['activity'] as const,
 };

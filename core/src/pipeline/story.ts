@@ -10,7 +10,7 @@ import { getDb } from '../db/db.js';
 import { getRepo } from '../registry/registry.js';
 import { recentActivity, type RunEventSummary } from '../runner/runEvents.js';
 import { parseBrief } from './brief.js';
-import { taskFlow, type TaskFlow } from './flow.js';
+import { taskFlow, type FlowNodeId, type TaskFlow } from './flow.js';
 import { columnOf, groupOf, initiativeLine, journeyOf, journeyOfInitiative, overviewLine, type BoardColumn, type Journey, type TaskGroup, type TaskOutcome } from './journey.js';
 import { boardFacts, type BoardFacts } from './board.js';
 import { listQuestions, NO_ANSWER } from './questions.js';
@@ -557,6 +557,8 @@ export interface OverviewItem {
   /** Where it sits on the board; null for an initiative, which heads its sub-tasks instead. */
   column: BoardColumn | null;
   board: BoardFacts;
+  /** The station of the team room it is at now (the flow's current node); null when it is not moving: queued, finished, or an initiative. */
+  station: FlowNodeId | null;
 }
 
 function projectNameOf(task: TaskRow): string | null {
@@ -785,7 +787,7 @@ function overviewItem(id: string, known: Map<string, OverviewItem>): OverviewIte
       needYou: parts.filter((p) => p.group === 'needs_you').length,
     };
     return {
-      ...base, journey, column: null,
+      ...base, journey, column: null, station: null,
       group: counts.needYou || task.state === 'needs_owner' || task.state === 'waiting_owner' ? 'needs_you'
         : task.state === 'tracking' && parts.length > 0 && parts.every((p) => p.group === 'waiting') ? 'waiting'
         : groupOf(task.state),
@@ -799,6 +801,7 @@ function overviewItem(id: string, known: Map<string, OverviewItem>): OverviewIte
   const line = board.waiting && (task.state === 'queued' || task.state === 'awaiting_approval') ? board.waiting : overviewLine(task.state, journey, outcome);
   return {
     ...base, journey, column: columnOf(task.state, journey, outcome), group: groupOf(task.state, outcome), line,
+    station: flow.current?.node ?? null,
     updatedAt: task.updated_at, usedTokens: flow.budget.usedTokens,
   };
 }

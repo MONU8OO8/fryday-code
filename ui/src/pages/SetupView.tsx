@@ -13,7 +13,7 @@ interface Step { title: string; why: string; to: string; mark: Mark }
 export function BackToSetup({ children }: { children: ReactNode }) {
   return (
     <div>
-      <div className="mx-auto max-w-5xl px-4 pt-4 md:px-6"><Link to="/setup" className="rounded text-sm font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">← Setup</Link></div>
+      <div className="mx-auto max-w-5xl px-4 pt-4 md:px-6"><Link to="/settings" className="rounded text-sm font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">← Setup</Link></div>
       {children}
     </div>
   );
@@ -28,12 +28,12 @@ function marks(conn: Conn | null | undefined, projects: { repos?: Array<{ verifi
   const mark = <T,>(answer: T | null | undefined, done: (a: T | null) => boolean, otherwise: Mark): Mark =>
     answer === undefined ? 'checking' : answer === null ? 'unknown' : done(answer) ? 'done' : otherwise;
   return [
-    { title: 'Claude Code', why: 'The agents run on it, signed in on this computer.', to: '/setup/connections', mark: mark(conn, () => ok('claude') && ok('sandbox'), 'todo') },
-    { title: 'Your projects', why: 'The code FryDay may work on.', to: '/setup/projects', mark: mark(projects, (p) => (p?.repos ?? []).some((r) => r.verified), 'todo') },
-    { title: 'Chat space', why: 'So FryDay can message you, and you can give tasks from Chat.', to: '/setup/connections', mark: mark(notes, (n) => Boolean(n?.chat?.configured), 'todo') },
-    { title: 'Staging deploys', why: 'Jenkins, if your team deploys staging with it.', to: '/setup/connections', mark: mark(jenkins, (j) => Boolean(j?.jenkins?.configured), 'optional') },
-    { title: 'Agents', why: 'Models, token limits and engines. The defaults work.', to: '/setup/agents', mark: 'done' },
-    { title: 'Data for testing', why: 'Read-only test databases the testers may look at.', to: '/setup/connections', mark: mark(conn, (c) => (c?.dataConnections ?? []).some((d) => d.enabled), 'optional') },
+    { title: 'Claude Code', why: 'The agents run on it, signed in on this computer.', to: '/settings/connections', mark: mark(conn, () => ok('claude') && ok('sandbox'), 'todo') },
+    { title: 'Your projects', why: 'The code FryDay may work on.', to: '/settings/projects', mark: mark(projects, (p) => (p?.repos ?? []).some((r) => r.verified), 'todo') },
+    { title: 'Chat space', why: 'So FryDay can message you, and you can give tasks from Chat.', to: '/settings/connections', mark: mark(notes, (n) => Boolean(n?.chat?.configured), 'todo') },
+    { title: 'Staging deploys', why: 'Jenkins, if your team deploys staging with it.', to: '/settings/connections', mark: mark(jenkins, (j) => Boolean(j?.jenkins?.configured), 'optional') },
+    { title: 'Agents', why: 'Models, token limits and engines. The defaults work.', to: '/settings/agents', mark: 'done' },
+    { title: 'Data for testing', why: 'Read-only test databases the testers may look at.', to: '/settings/connections', mark: mark(conn, (c) => (c?.dataConnections ?? []).some((d) => d.enabled), 'optional') },
   ];
 }
 
@@ -84,7 +84,7 @@ export default function SetupView() {
       </div>
       <div className="flex flex-wrap gap-4 text-sm">
         <Link to="/agents" className="font-medium text-accent hover:underline">Agents</Link>
-        <Link to="/setup/console" className="font-medium text-accent hover:underline">Talk to FryDay (console)</Link>
+        <Link to="/settings/console" className="font-medium text-accent hover:underline">Talk to FryDay (console)</Link>
       </div>
     </div>
   );

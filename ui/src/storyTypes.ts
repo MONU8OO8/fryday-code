@@ -85,7 +85,12 @@ export interface OverviewItem {
   /** Where it sits on the board; null for an initiative. Absent from an older core. */
   column?: BoardColumn | null;
   board?: BoardFacts;
+  /** The team-room station it is at now (core decides: the flow's current node). Null when it is not moving. */
+  station?: StationId | null;
 }
+
+/** A place in the team room: an agent, the automatic checks, you, or a step core takes itself. */
+export type StationId = 'analyst' | 'planner' | 'coder' | 'checks' | 'reviewer' | 'api_tester' | 'ui_tester' | 'owner' | 'release' | 'deploy';
 
 export type Priority = 'p0' | 'p1' | 'p2' | 'p3';
 export type Gate = 'start' | 'release' | 'link';

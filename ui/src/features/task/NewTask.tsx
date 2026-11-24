@@ -84,7 +84,7 @@ export default function NewTask() {
           ...(p.after !== '' ? { dependsOn: [Number(p.after)], gate: p.gate } : {}),
         }));
         const task = await api.post('/tasks', { title, description: words, priority, parts: body, autoStart: true });
-        navigate(`/home/${task.id as string}`);
+        navigate(`/tasks/${task.id as string}`);
         return;
       }
       // Created first, so its documents are attached before the Understander reads the task.
@@ -118,7 +118,7 @@ export default function NewTask() {
       // Waiting for another task, or left to the scheduler: it starts when it may.
       if (autoStart || waitsFor.some((w) => w.gate === 'start')) await api.patch(`/tasks/${id}/board`, { autoStart: true });
       else await api.post(`/tasks/${id}/start`, { ...(project ? { repoId: project } : {}), ...(project && branch.trim() ? { branch: branch.trim() } : {}) });
-      navigate(`/home/${id}`);
+      navigate(`/tasks/${id}`);
     } catch (err) {
       setError(readError(err));
     } finally {
@@ -131,7 +131,7 @@ export default function NewTask() {
 
   return (
     <div className={clsx(cardClass('lg'), 'h-full overflow-y-auto')}>
-      <Link to="/home" className="md:hidden text-sm text-accent mb-3 block">← All tasks</Link>
+      <Link to="/mission" className="md:hidden text-sm text-accent mb-3 block">← All tasks</Link>
       <PageHeader title="What do you want done?" subtitle="Describe it in your own words. You can drop a document (PDF, Markdown or text) on the box." />
       <form onSubmit={start} onDragOver={(e) => e.preventDefault()} onDrop={drop} className="mt-5">
         <Field as="textarea" label="What do you want done" hideLabel value={text} onChange={(e) => setText(e.target.value)} rows={6}

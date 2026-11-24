@@ -26,6 +26,8 @@ import { tasksRouter } from '../src/api/tasks';
 import { approvalsRouter } from '../src/api/approvals';
 import { usageRouter } from '../src/api/usage';
 import { sseEmit, sseHandler, missedSince } from '../src/api/events';
+import { activityRouter } from '../src/api/activity';
+import { addMessage } from '../src/pipeline/thread';
 
 let server: http.Server;
 let base = '';
@@ -41,6 +43,7 @@ before(async () => {
   app.use('/api/tasks', tasksRouter);
   app.use('/api/approvals', approvalsRouter);
   app.use('/api/usage', usageRouter);
+  app.use('/api/activity', activityRouter);
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
@@ -233,4 +236,29 @@ test('the live stream: every event has an id, a reconnect gets what it missed, a
   assert.equal(missedSince(mark), null, 'too old: no longer kept');
   const resync = await readEvents(`${base}/events`, { 'last-event-id': String(mark) }, 2);
   assert.equal(resync[1]!.data['type'], 'resync', 'a page that missed too much is told to load afresh');
+});
+
+test("activity: what happened across tasks, newest first, the chat's own words, no Lead proposal JSON", async () => {
+  const a = createTask('Activity A', 'a');
+  const b = createTask('Activity B', 'b');
+  addMessage(a.id, 'fryday', 'event', 'Planning:   the plan is ready');
+  addMessage(b.id, 'coder', 'event', 'Round 1: building');
+  addMessage(b.id, 'fryday', 'proposal', '{"projectId":"x"}');
+  addMessage(a.id, 'owner', 'note', 'Please keep the old export working');
+  const res = await call('GET', '/activity?limit=3');
+  const items = res.body['items'] as Array<{ taskId: string; taskTitle: string; author: string; kind: string; text: string }>;
+  assert.deepEqual(items.map((i) => [i.taskId, i.kind, i.text]), [
+    [a.id, 'note', 'Please keep the old export working'], [b.id, 'event', 'Round 1: building'], [a.id, 'event', 'Planning: the plan is ready'],
+  ]);
+  assert.equal(items[1]!.taskTitle, 'Activity B');
+  assert.equal((await call('GET', '/activity?limit=0')).status, 400);
+});
+
+test('the overview says which station of the team room each moving task is at', async () => {
+  const t = createTask('Station', 'where is it');
+  setTaskState(t.id, 'intake', 'Reading the task');
+  const item = ((await call('GET', '/tasks/overview')).body['tasks'] as Array<{ id: string; station: string | null }>).find((i) => i.id === t.id)!;
+  assert.equal(item.station, 'analyst');
+  const queued = createTask('Waiting', 'not started');
+  assert.equal(((await call('GET', '/tasks/overview')).body['tasks'] as Array<{ id: string; station: string | null }>).find((i) => i.id === queued.id)!.station, null);
 });

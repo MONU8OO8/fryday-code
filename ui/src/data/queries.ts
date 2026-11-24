@@ -22,6 +22,8 @@ export interface TaskRun {
   tokens: { counted: number; input: number; output: number; cacheWrite: number; reused: number };
 }
 
+export interface ActivityItem { id: number; taskId: string; taskTitle: string; author: string; kind: 'note' | 'question' | 'answer' | 'event' | 'reply'; text: string; at: number }
+
 export interface UsageDay { day: string; counted: number; reused: number; byRole: Record<string, number> }
 export interface RoleUsage { role: string; runs: number; budgetStops: number; model: string | null; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }
 export interface UsageSummary { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }
@@ -88,6 +90,11 @@ export function useUsageByRole(days: number) {
 
 export function useUsageSeries(days: number) {
   return useQuery({ queryKey: keys.usageSeries(days), queryFn: async () => ((await coreApi.get(`/usage/series?days=${days}`)) as { series: UsageDay[] }).series });
+}
+
+/** What happened across every task, newest first (the live timeline). */
+export function useActivity(limit = 50) {
+  return useQuery({ queryKey: [...keys.activity, limit], queryFn: async () => ((await coreApi.get(`/activity?limit=${limit}`)) as { items: ActivityItem[] }).items });
 }
 
 export function useLanes() {

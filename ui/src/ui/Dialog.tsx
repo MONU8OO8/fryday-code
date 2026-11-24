@@ -105,3 +105,21 @@ export function Sheet({ open, onClose, title, description, children, footer, wid
     </dialog>
   );
 }
+
+/**
+ * The sheet's frame without its title bar, for a panel that draws its own header (the run
+ * drawer). Same behaviour: modal, Escape and the backdrop close it, focus comes back.
+ */
+export function SheetFrame({ open, onClose, label, children, className }: { open: boolean; onClose: () => void; label: string; children: ReactNode; className?: string }) {
+  const modal = useModal(open, onClose);
+  if (!open) return null;
+  return (
+    <dialog {...modal} aria-label={label}
+      className={clsx(
+        'fd-dialog fd-sheet m-0 flex max-h-none max-w-none flex-col border-line bg-surface p-0 text-fg shadow-pop',
+        'mt-auto h-[88vh] w-full rounded-t-card border-t md:ml-auto md:mt-0 md:h-full md:w-[42rem] md:rounded-none md:border-l md:border-t-0', className,
+      )}>
+      {children}
+    </dialog>
+  );
+}

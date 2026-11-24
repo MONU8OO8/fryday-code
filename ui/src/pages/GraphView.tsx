@@ -97,7 +97,7 @@ export default function GraphView() {
         <div className={clsx(cardClass('none'), 'mt-5')}>
           <EmptyState icon={<Network className="w-5 h-5" />} title="No projects yet"
             text="Add your projects in Setup. FryDay reads each one's production branch and draws who calls whom."
-            action={<Link to="/setup/projects" className={buttonClass('primary', 'sm')}>Add a project</Link>} />
+            action={<Link to="/settings/projects" className={buttonClass('primary', 'sm')}>Add a project</Link>} />
         </div>
       </div>
     );

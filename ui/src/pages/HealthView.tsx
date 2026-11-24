@@ -88,7 +88,7 @@ export default function HealthView() {
               {s.agents.map((a) => (
                 <tr key={a.runId} className="border-t border-line">
                   <td className="py-1.5">{ROLE_NAME[a.role] ?? a.role}</td>
-                  <td>{a.taskId ? <Link to={`/home/${a.taskId}`} className="text-accent">{a.taskId}</Link> : '—'}</td>
+                  <td>{a.taskId ? <Link to={`/tasks/${a.taskId}`} className="text-accent">{a.taskId}</Link> : '—'}</td>
                   <td className="text-right tabular-nums">{a.cpuPct.toFixed(1)}%</td>
                   <td className="text-right tabular-nums">{fmtBytes(a.rssBytes)}</td>
                   <td className="text-right tabular-nums">{a.processes}</td>
@@ -109,7 +109,7 @@ export default function HealthView() {
           {scheduler.waiting.length > 0 && (
             <ul className="mt-3 space-y-1.5 text-sm">
               {scheduler.waiting.map((w) => (
-                <li key={w.id} className="flex gap-2"><Link to={`/home/${w.id}`} className="text-accent font-medium">{w.id}</Link><span className="text-muted">{w.why}</span></li>
+                <li key={w.id} className="flex gap-2"><Link to={`/tasks/${w.id}`} className="text-accent font-medium">{w.id}</Link><span className="text-muted">{w.why}</span></li>
               ))}
             </ul>
           )}

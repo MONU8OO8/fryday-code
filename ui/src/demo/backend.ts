@@ -270,6 +270,14 @@ const NOT_SAVED = 'This is a demo: settings are not saved.';
 const ONLY_INSTALLED = 'This is a demo: that works in FryDay Code on your own computer.';
 const SETUP = /^\/(settings|notifications|deploy|runners|chat-inbound|connections|projects)(\/|$)/;
 
+/** A recording made before core said where each task is: place it by its journey's current stop. */
+const STATION_OF_STOP: Record<string, string> = { understand: 'analyst', plan: 'planner', build: 'coder', check: 'reviewer', approve: 'owner', live: 'release' };
+function withStations(body: Json): Json {
+  const tasks = (body as { tasks?: Array<Record<string, any>> }).tasks;
+  if (!Array.isArray(tasks)) return body;
+  return { ...(body as object), tasks: tasks.map((t) => ('station' in t ? t : { ...t, station: t['journey']?.current ? STATION_OF_STOP[t['journey'].current] ?? null : null })) } as Json;
+}
+
 function read(path: string): Json {
   const route = path.split('?')[0]!;
   if (route === '/demo/state') return { phase, taskId: TASK.id };
@@ -279,7 +287,7 @@ function read(path: string): Json {
   // A link to the task opened before the replay: start it.
   if (phase === 'idle' && route.startsWith(`/tasks/${TASK.id}`)) begin();
   const key = path in state ? path : Object.keys(state).find((k) => k.split('?')[0] === route);
-  if (key !== undefined) return rebase(state[key]!);
+  if (key !== undefined) return route === '/tasks/overview' ? withStations(rebase(state[key]!)) : rebase(state[key]!);
   if (/^\/tasks\/[^/]+(\/story)?$/.test(route) && !['/tasks/overview'].includes(route)) throw demoError('Task not found');
   return {};
 }

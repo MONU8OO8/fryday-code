@@ -74,7 +74,7 @@ function ChatItem({ taskId, item, fresh, busy, answeredBelow, onAnswer, onDecide
           <RichText text={item.text} />
           {item.media && item.media.length > 0 && <MediaStrip media={item.media} />}
           {item.details && (
-            <Link to={`/home/${taskId}/details`} className={clsx('block mt-0.5 text-xs underline-offset-2 hover:underline', mine ? 'text-on-accent/80' : 'text-accent')}>
+            <Link to={`/tasks/${taskId}/work`} className={clsx('block mt-0.5 text-xs underline-offset-2 hover:underline', mine ? 'text-on-accent/80' : 'text-accent')}>
               {item.details.label}
             </Link>
           )}
@@ -102,7 +102,7 @@ function ProposalCard({ action, busy, onStartTask }: { action: Extract<StoryItem
       </details>
       <div className="mt-2.5">
         {action.startedTaskId ? (
-          <Link to={`/home/${action.startedTaskId}`} className="text-accent underline underline-offset-2">Started as {action.startedTaskId}. Open it →</Link>
+          <Link to={`/tasks/${action.startedTaskId}`} className="text-accent underline underline-offset-2">Started as {action.startedTaskId}. Open it →</Link>
         ) : (
           <Button size="sm" disabled={busy || !onStartTask} onClick={() => onStartTask?.(action.messageId)}>Start this task</Button>
         )}
@@ -145,7 +145,7 @@ function QuestionCard({ item, action, busy, below, onAnswer }: { item: StoryItem
         </div>
       )}
       {action.options.length === 0 && !action.freeText && (
-        <p className="mt-2 text-muted">Add and confirm a project in <Link to="/setup/projects" className="text-accent underline">Setup</Link> first.</p>
+        <p className="mt-2 text-muted">Add and confirm a project in <Link to="/settings/projects" className="text-accent underline">Setup</Link> first.</p>
       )}
       {action.freeText && below && <p className="mt-2 text-xs text-muted">{action.options.length > 0 ? 'Tap an answer, or type your own in the box at the bottom.' : 'Type your answer in the box at the bottom.'}</p>}
       {action.freeText && !below && (

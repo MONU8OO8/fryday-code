@@ -22,7 +22,7 @@ export default function Sidebar() {
   return (
     <aside aria-label="Sidebar" className={clsx('hidden md:flex flex-shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200', narrow ? 'w-[4.25rem]' : 'w-60')}>
       <div className={clsx('flex h-14 items-center border-b border-line', narrow ? 'justify-center' : 'px-4')}>
-        <Link to="/board" aria-label="FryDay Code, Board" className="rounded-control">
+        <Link to="/mission" aria-label="FryDay Code, Mission Control" className="rounded-control">
           {narrow ? <LogoMark size={28} /> : <Logo size={26} />}
         </Link>
       </div>

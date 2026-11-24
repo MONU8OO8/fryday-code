@@ -36,7 +36,7 @@ export default function DemoBanner() {
 
   const replay = async () => {
     const { id } = (await transport.request('POST', '/demo/replay', {})) as { id: string };
-    navigate(`/home/${id}`);
+    navigate(`/tasks/${id}`);
   };
 
   return (

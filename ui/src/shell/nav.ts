@@ -4,7 +4,7 @@
  * under More. `also`: other addresses that belong to the same place.
  */
 
-import { Bot, History, LayoutGrid, Lightbulb, Network, Activity, Settings, type LucideIcon } from 'lucide-react';
+import { Bot, History, LayoutGrid, Lightbulb, Network, Activity, Radar, Settings, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -17,13 +17,14 @@ export interface NavItem {
 }
 
 export const NAV: NavItem[] = [
-  { to: '/board', label: 'Board', icon: LayoutGrid, hint: 'every task, by where it is', phone: 'tab', also: ['/home', '/tasks'] },
+  { to: '/mission', label: 'Mission', icon: Radar, hint: 'the team room: every agent and task, live', phone: 'tab', also: ['/tasks'] },
+  { to: '/board', label: 'Board', icon: LayoutGrid, hint: 'every task as cards, by where it is', phone: 'tab' },
   { to: '/agents', label: 'Agents', icon: Bot, hint: 'who is working, and on what', phone: 'tab' },
-  { to: '/graph', label: 'Graph', icon: Network, hint: 'your projects and how they call each other', phone: 'tab' },
   { to: '/history', label: 'History', icon: History, hint: 'finished tasks', phone: 'tab' },
+  { to: '/graph', label: 'Graph', icon: Network, hint: 'your projects and how they call each other', phone: 'more' },
   { to: '/lessons', label: 'Lessons', icon: Lightbulb, hint: 'what the team learned, for your OK', phone: 'more' },
   { to: '/health', label: 'Health', icon: Activity, hint: 'this computer and the scheduler', phone: 'more' },
-  { to: '/setup', label: 'Settings', icon: Settings, hint: 'projects, connections, agents', phone: 'more', also: ['/settings'] },
+  { to: '/settings', label: 'Settings', icon: Settings, hint: 'projects, connections, agents', phone: 'more' },
 ];
 
 /** Whether `pathname` is inside an item (itself, a sub-page, or one of its other addresses). */
@@ -33,5 +34,5 @@ export function isUnder(item: NavItem, pathname: string): boolean {
 }
 
 /** Where a new task is started, and where a task is opened. */
-export const NEW_TASK = '/home/new';
-export const taskPath = (id: string) => `/home/${encodeURIComponent(id)}`;
+export const NEW_TASK = '/tasks/new';
+export const taskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`;

@@ -16,9 +16,9 @@ const forTask = (e: Ev): QueryKey[] => { const id = taskOf(e); return id ? [keys
 /** Event type → the keys it makes stale. */
 export const STALE_AFTER: Record<string, (e: Ev) => QueryKey[]> = {
   task_created: () => [keys.overviewAll],
-  task_updated: (e) => [keys.overviewAll, ...forTask(e)],
+  task_updated: (e) => [keys.overviewAll, keys.activity, ...forTask(e)],
   task_cancelled: (e) => [keys.overviewAll, ...forTask(e)],
-  task_message: (e) => forTask(e),
+  task_message: (e) => [keys.activity, ...forTask(e)],
   round_updated: (e) => [keys.overviewAll, ...forTask(e)],
   release_updated: (e) => [keys.overviewAll, ...forTask(e)],
   deploy_updated: (e) => [keys.overviewAll, ...forTask(e)],

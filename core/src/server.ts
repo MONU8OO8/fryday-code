@@ -26,6 +26,7 @@ import { tasksRouter } from './api/tasks.js';
 import { agentsRouter } from './api/agents.js';
 import { graphRouter } from './api/graph.js';
 import { lessonsRouter } from './api/lessons.js';
+import { activityRouter } from './api/activity.js';
 import { refreshAll } from './knowledge/graph.js';
 import { registryRouter } from './api/registry.js';
 import { approvalsRouter } from './api/approvals.js';
@@ -202,6 +203,7 @@ app.use('/api/system', systemRouter);
 app.use('/api/chat-inbound', chatInboundRouter);
 app.use('/api/graph', graphRouter);
 app.use('/api/lessons', lessonsRouter);
+app.use('/api/activity', activityRouter);
 
 // ─── UI static files (built by ui/vite.config.ts → core/public) ──────────────
 const uiDir = path.join(__dirname, '..', 'public');

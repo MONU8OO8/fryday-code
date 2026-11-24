@@ -12,7 +12,7 @@ export { default as Section, type SectionProps } from './Section';
 export { default as EmptyState, type EmptyStateProps } from './EmptyState';
 export { default as Logo, LogoMark, type LogoProps } from './Logo';
 export { default as Avatar, type AvatarProps, type AvatarSize } from './Avatar';
-export { default as Dialog, Sheet, type DialogProps, type SheetProps } from './Dialog';
+export { default as Dialog, Sheet, SheetFrame, type DialogProps, type SheetProps } from './Dialog';
 export { ConfirmProvider, useConfirm, askConfirm, type ConfirmOptions } from './Confirm';
 export { ToastProvider, useToast, type ToastInput, type ToastTone } from './Toast';
 export { Tabs, TabPanel, Segmented, type TabItem } from './Tabs';

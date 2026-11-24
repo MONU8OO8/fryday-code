@@ -38,7 +38,7 @@ export default function BoardStrip({ board, notStarted, busy, onChange, onDropDe
         </label>
         {initiative && <span className="inline-flex items-center gap-1 rounded-full border border-accent/40 text-accent px-2 py-0.5"><Layers aria-hidden className="w-3 h-3" />{board.children.length} sub-tasks</span>}
         {board.parent && (
-          <Link to={`/home/${board.parent.id}`} className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-muted hover:text-fg">
+          <Link to={`/tasks/${board.parent.id}`} className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-muted hover:text-fg">
             <Layers aria-hidden className="w-3 h-3" />Part of {board.parent.id} · <span className="truncate max-w-[14rem]">{board.parent.title}</span>
           </Link>
         )}
@@ -53,7 +53,7 @@ export default function BoardStrip({ board, notStarted, busy, onChange, onDropDe
         <ol className="space-y-1" aria-label="Sub-tasks">
           {(board.parts ?? board.children.map((id) => ({ id, title: '', state: '', label: '' }))).map((p) => (
             <li key={p.id}>
-              <Link to={`/home/${p.id}`} className="flex items-center gap-2 rounded-lg border border-line px-2 py-1 hover:border-muted/40">
+              <Link to={`/tasks/${p.id}`} className="flex items-center gap-2 rounded-lg border border-line px-2 py-1 hover:border-muted/40">
                 <span className="font-mono text-muted">{p.id}</span>
                 <span className="min-w-0 flex-1 truncate text-fg">{p.title}</span>
                 {p.label && <span className={clsx(p.state === 'deployed' ? 'text-ok' : p.state === 'failed' ? 'text-danger' : 'text-muted')}>{p.label}</span>}
@@ -68,7 +68,7 @@ export default function BoardStrip({ board, notStarted, busy, onChange, onDropDe
             <li key={d.id} className={clsx('inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5',
               d.gate === 'link' ? 'border-line text-muted' : d.met ? 'border-ok/40 text-ok' : 'border-warn/50 text-warn')}>
               {d.gate === 'link' ? <Link2 aria-hidden className="w-3 h-3" /> : d.met ? <Check aria-hidden className="w-3 h-3" /> : <Clock aria-hidden className="w-3 h-3" />}
-              <Link to={`/home/${d.id}`} className="font-mono hover:underline">{d.id}</Link>
+              <Link to={`/tasks/${d.id}`} className="font-mono hover:underline">{d.id}</Link>
               <span className="truncate max-w-[12rem]">{d.title}</span>
               <span className="opacity-70">· {GATE_WORDS[d.gate]}</span>
               <button type="button" disabled={busy} aria-label={`Stop waiting for ${d.id}`} onClick={() => onDropDependency(d.id)} className="ml-0.5 opacity-60 hover:opacity-100"><X aria-hidden className="w-3 h-3" /></button>

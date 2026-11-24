@@ -1,10 +1,11 @@
 import { Routes, Route, Navigate, useParams } from 'react-router-dom';
+
 import CommandDeck from './pages/CommandDeck';
 import AgentsView from './pages/AgentsView';
 import ReposView from './pages/ReposView';
 import SettingsView from './pages/SettingsView';
 import ConnectionsView from './pages/ConnectionsView';
-import HomeView from './pages/HomeView';
+import MissionView from './pages/MissionView';
 import HistoryView from './pages/HistoryView';
 import BoardView from './pages/BoardView';
 import HealthView from './pages/HealthView';
@@ -27,10 +28,9 @@ export default function App() {
   );
 }
 
-/** An old task link (/tasks/:id) opens the task on Home. */
-function TaskRedirect() {
-  const { id } = useParams();
-  return <Navigate to={`/home/${id}`} replace />;
+/** An address from an earlier version, with the task id or settings page carried over. */
+function Moved({ to }: { to: (p: Record<string, string | undefined>) => string }) {
+  return <Navigate to={to(useParams())} replace />;
 }
 
 /** `fryday-code demo`: say plainly that the agents are stand-ins. */
@@ -49,31 +49,35 @@ function Shell() {
   return (
     <AppShell banner={import.meta.env.VITE_DEMO === '1' ? <PublicDemoBanner /> : <DemoBanner />}>
         <Routes>
-          <Route index element={<Navigate to="/board" replace />} />
+          <Route index element={<Navigate to="/mission" replace />} />
+          <Route path="/mission" element={<MissionView />} />
+          <Route path="/tasks/new" element={<MissionView creating />} />
+          <Route path="/tasks/:id" element={<MissionView />} />
+          <Route path="/tasks/:id/:tab" element={<MissionView />} />
           <Route path="/board" element={<BoardView />} />
           <Route path="/health" element={<HealthView />} />
           <Route path="/agents" element={<AgentsView />} />
           <Route path="/graph" element={<GraphView />} />
           <Route path="/lessons" element={<LessonsView />} />
-          <Route path="/home" element={<HomeView />} />
-          <Route path="/home/new" element={<HomeView creating />} />
-          <Route path="/home/:id" element={<HomeView />} />
-          <Route path="/home/:id/details" element={<HomeView details />} />
           <Route path="/history" element={<HistoryView />} />
-          <Route path="/setup" element={<SetupView />} />
-          <Route path="/setup/projects" element={<BackToSetup><ReposView /></BackToSetup>} />
-          <Route path="/setup/connections" element={<BackToSetup><ConnectionsView /></BackToSetup>} />
-          <Route path="/setup/agents" element={<BackToSetup><SettingsView /></BackToSetup>} />
-          <Route path="/setup/activity" element={<Navigate to="/agents" replace />} />
-          <Route path="/setup/console" element={<BackToSetup><CommandDeck /></BackToSetup>} />
+          <Route path="/settings" element={<SetupView />} />
+          <Route path="/settings/projects" element={<BackToSetup><ReposView /></BackToSetup>} />
+          <Route path="/settings/connections" element={<BackToSetup><ConnectionsView /></BackToSetup>} />
+          <Route path="/settings/agents" element={<BackToSetup><SettingsView /></BackToSetup>} />
+          <Route path="/settings/console" element={<BackToSetup><CommandDeck /></BackToSetup>} />
           {/* Earlier addresses, still used by links in Chat messages and old bookmarks. */}
-          <Route path="/command" element={<Navigate to="/home" replace />} />
-          <Route path="/tasks" element={<Navigate to="/home" replace />} />
-          <Route path="/tasks/:id" element={<TaskRedirect />} />
-          <Route path="/repos" element={<Navigate to="/setup/projects" replace />} />
-          <Route path="/connections" element={<Navigate to="/setup/connections" replace />} />
-          <Route path="/settings" element={<Navigate to="/setup/agents" replace />} />
-          <Route path="*" element={<Navigate to="/board" replace />} />
+          <Route path="/home" element={<Navigate to="/mission" replace />} />
+          <Route path="/home/new" element={<Navigate to="/tasks/new" replace />} />
+          <Route path="/home/:id" element={<Moved to={(p) => `/tasks/${p['id']}`} />} />
+          <Route path="/home/:id/details" element={<Moved to={(p) => `/tasks/${p['id']}/work`} />} />
+          <Route path="/setup" element={<Navigate to="/settings" replace />} />
+          <Route path="/setup/activity" element={<Navigate to="/agents" replace />} />
+          <Route path="/setup/:page" element={<Moved to={(p) => `/settings/${p['page']}`} />} />
+          <Route path="/command" element={<Navigate to="/mission" replace />} />
+          <Route path="/tasks" element={<Navigate to="/mission" replace />} />
+          <Route path="/repos" element={<Navigate to="/settings/projects" replace />} />
+          <Route path="/connections" element={<Navigate to="/settings/connections" replace />} />
+          <Route path="*" element={<Navigate to="/mission" replace />} />
         </Routes>
     </AppShell>
   );

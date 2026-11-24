@@ -8,9 +8,9 @@ import { NAV, isUnder } from '../shell/nav';
 import { layout } from '../features/graph/graphLayout';
 
 describe('live sync', () => {
-  it("a task's events make that task and the board stale, and nothing of another task", () => {
+  it("a task's events make that task, the board and the activity stale, and nothing of another task", () => {
     const stale = STALE_AFTER['task_updated']!({ type: 'task_updated', taskId: 'T-7' });
-    expect(stale).toEqual([keys.overviewAll, keys.taskAll('T-7')]);
+    expect(stale).toEqual([keys.overviewAll, keys.activity, keys.taskAll('T-7')]);
     expect(STALE_AFTER['task_created']!({ type: 'task_created', task: { id: 'T-8' } })).toEqual([keys.overviewAll]);
   });
   it('a task id inside the task object counts too', () => {
@@ -22,6 +22,25 @@ describe('live sync', () => {
   it('setup changes refresh their own pages', () => {
     expect(STALE_AFTER['projects_updated']!({})).toEqual([keys.projects, keys.graph]);
     expect(STALE_AFTER['settings_updated']!({})).toEqual([keys.settings]);
+  });
+});
+
+describe('the team room', () => {
+  it('each moving task sits at the station core named; queued and finished ones in the docks', async () => {
+    const { roomState } = await import('../features/mission/TeamRoom');
+    const base = { title: 't', group: 'working', line: '', journey: { stops: [], current: null, sendbacks: 0, finished: null }, projectName: null, createdAt: 0, usedTokens: 0 } as const;
+    const now = 10 * 24 * 3600_000;
+    const state = roomState([
+      { ...base, id: 'T-1', state: 'coding', station: 'coder', updatedAt: now },
+      { ...base, id: 'T-2', state: 'queued', station: null, updatedAt: now },
+      { ...base, id: 'T-3', state: 'deployed', station: null, updatedAt: now - 1000 },
+      { ...base, id: 'T-4', state: 'failed', station: null, updatedAt: now - 3 * 24 * 3600_000 },
+    ] as never, [{ role: 'coder', who: 'Builder', live: [{ runId: 'r', taskId: 'T-1' } as never], recent: [], scorecard: null }], now);
+    expect(state.byStation.get('coder')!.map((t) => t.id)).toEqual(['T-1']);
+    expect(state.waiting.map((t) => t.id)).toEqual(['T-2']);
+    expect(state.finished.map((t) => t.id)).toEqual(['T-3']);
+    expect(state.live.get('coder')!.length).toBe(1);
+    expect(state.live.get('planner')!.length).toBe(0);
   });
 });
 
@@ -62,14 +81,14 @@ describe('the agent list', () => {
 });
 
 describe('navigation', () => {
-  const board = NAV.find((n) => n.to === '/board')!;
-  it('a task opened from the board keeps Board marked', () => {
-    expect(isUnder(board, '/board')).toBe(true);
-    expect(isUnder(board, '/home/T-3')).toBe(true);
-    expect(isUnder(board, '/boardroom')).toBe(false);
+  const mission = NAV.find((n) => n.to === '/mission')!;
+  it('an open task keeps Mission marked', () => {
+    expect(isUnder(mission, '/mission')).toBe(true);
+    expect(isUnder(mission, '/tasks/T-3/tests')).toBe(true);
+    expect(isUnder(mission, '/missionary')).toBe(false);
   });
   it('the phone shows four tabs and the rest under More', () => {
-    expect(NAV.filter((n) => n.phone === 'tab').map((n) => n.label)).toEqual(['Board', 'Agents', 'Graph', 'History']);
+    expect(NAV.filter((n) => n.phone === 'tab').map((n) => n.label)).toEqual(['Mission', 'Board', 'Agents', 'History']);
   });
 });
 

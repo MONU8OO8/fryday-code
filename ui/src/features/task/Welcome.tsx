@@ -59,11 +59,11 @@ export default function Welcome({ projects }: { projects: Project[] }) {
             : checks === null ? <span className="text-danger">Could not check. Is FryDay Code still running?</span>
             : problems.length === 0 ? <Badge tone="ok" dot>Everything needed works</Badge>
             : <span className="text-warn">To fix: {problems.map((p) => p.name).join(', ')}</span>}
-          action={<Link to="/setup/connections" className={buttonClass(machine === 'done' ? 'secondary' : 'primary', 'sm')}>{machine === 'done' ? 'See the details' : 'Open Connections'}</Link>} />
+          action={<Link to="/settings/connections" className={buttonClass(machine === 'done' ? 'secondary' : 'primary', 'sm')}>{machine === 'done' ? 'See the details' : 'Open Connections'}</Link>} />
         <Step n={2} title="Add a project" state={machine === 'done' ? 'todo' : 'later'}
           text="Point FryDay at a git repository on this computer. It works out the branches and commands; you confirm them."
           status={unconfirmed > 0 ? <span className="text-warn">{unconfirmed === 1 ? 'One project is' : `${unconfirmed} projects are`} added but not confirmed yet.</span> : undefined}
-          action={<Link to="/setup/projects" className={buttonClass(machine === 'done' ? 'primary' : 'secondary', 'sm')}>Open Your projects</Link>} />
+          action={<Link to="/settings/projects" className={buttonClass(machine === 'done' ? 'primary' : 'secondary', 'sm')}>Open Your projects</Link>} />
         <Step n={3} title="Give FryDay a task" state="later"
           text="Describe what you want done, in your own words. The team plans, builds and checks it, and asks you before anything leaves this computer." />
       </ol>

@@ -4,17 +4,17 @@
  * decides nothing itself: columns, lines and what a task waits for all come from core.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Bug, Layers, Link2, Play, Plus, Search, WifiOff, Zap } from 'lucide-react';
-import { useCoreApi, useSse } from '../hooks/useSse';
-import { useThrottle } from '../hooks/useThrottle';
+import { useCoreApi } from '../hooks/useSse';
+import { useOverview } from '../data/queries';
 import type { Actor, BoardColumn, OverviewItem, Priority } from '../storyTypes';
 import { ACTORS, ago, readError } from '../plain';
 import JourneyLine from '../components/JourneyLine';
-import { Avatar, Badge, Button, EmptyState, PageHeader, buttonClass, cardClass, controlClass } from '../ui';
+import { Avatar, Badge, Button, EmptyState, PageHeader, Skeleton, buttonClass, cardClass, controlClass } from '../ui';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 const DONE_SHOWN = 15;
@@ -48,8 +48,9 @@ const backlogOrder = (a: OverviewItem, b: OverviewItem) =>
 
 export default function BoardView() {
   const api = useCoreApi();
-  const [tasks, setTasks] = useState<OverviewItem[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const overview = useOverview();
+  const tasks = overview.data?.tasks ?? null;
+  const failed = !!overview.error;
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('');
@@ -70,14 +71,8 @@ export default function BoardView() {
     const next = COLUMNS[Math.min(COLUMNS.length - 1, Math.max(0, i + (dx < 0 ? 1 : -1)))];
     if (next) setPhoneCol(next.id);
   };
-  const load = useCallback(() => api.get('/tasks/overview').then((d) => { setTasks(d.tasks); setFailed(false); }).catch(() => setFailed(true)), []);
-  useEffect(() => { void load(); }, [load]);
-  const refresh = useThrottle(() => void load(), 1500);
-  useSse('/api/events', (ev) => {
-    const type = String(ev['type']);
-    if (type === 'run_event' || type === 'health') return;
-    if (typeof ev['taskId'] === 'string' || type.startsWith('task_') || type === 'board_reordered' || type === 'scheduler' || type.startsWith('run_')) refresh();
-  });
+  // Kept fresh by the live events (data/liveSync.ts); a failed action reloads it too.
+  const load = () => overview.refetch();
 
   const act = async (work: () => Promise<unknown>) => {
     setError('');
@@ -118,7 +113,7 @@ export default function BoardView() {
     <div className="h-full flex flex-col p-3 sm:p-4 md:p-5 gap-3 sm:gap-4 min-h-0">
       <PageHeader title="Board"
         subtitle={tasks ? `${open} open task${open === 1 ? '' : 's'}${needYou ? ` · ${needYou} need${needYou === 1 ? 's' : ''} you` : ''}` : 'Loading…'}
-        actions={<Link to="/home/new" className={buttonClass('primary', 'md')}><Plus aria-hidden className="w-4 h-4" />New task</Link>} />
+        actions={<Link to="/tasks/new" className={buttonClass('primary', 'md')}><Plus aria-hidden className="w-4 h-4" />New task</Link>} />
 
       <div className="flex flex-wrap gap-2 items-center" role="search">
         <label className="relative w-full sm:w-56">
@@ -148,6 +143,7 @@ export default function BoardView() {
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </div>
 
+      {!tasks && !failed && <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-64 rounded-card" />)}</div>}
       {failed && (
         <div className={cardClass('none')}>
           <EmptyState compact icon={<WifiOff className="w-5 h-5" />} title="Could not load the board" text="Is FryDay Code still running?"
@@ -229,7 +225,7 @@ function TaskCard({ item: t, backlog, canUp, canDown, onMove, onBoard, onStart }
       <div className="flex items-start gap-1.5">
         <Badge tone={p.tone} className="flex-shrink-0">{p.label}</Badge>
         {b?.bug && <span title="A bug FryDay found and filed" className="flex-shrink-0 mt-0.5 text-danger"><Bug aria-label="Bug" className="w-3.5 h-3.5" /></span>}
-        <Link to={`/home/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold leading-snug line-clamp-2 hover:text-accent focus-visible:outline-none focus-visible:underline">
+        <Link to={`/tasks/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold leading-snug line-clamp-2 hover:text-accent focus-visible:outline-none focus-visible:underline">
           {t.title}
         </Link>
       </div>
@@ -237,12 +233,12 @@ function TaskCard({ item: t, backlog, canUp, canDown, onMove, onBoard, onStart }
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-micro text-muted">
         <span className="font-mono">{t.id}</span>
         {t.projectName && <span>· {t.projectName}</span>}
-        {b?.parent && <Link to={`/home/${b.parent.id}`} title={b.parent.title} className="inline-flex items-center gap-0.5 text-accent"><Layers aria-hidden className="w-3 h-3" />{b.parent.id}</Link>}
+        {b?.parent && <Link to={`/tasks/${b.parent.id}`} title={b.parent.title} className="inline-flex items-center gap-0.5 text-accent"><Layers aria-hidden className="w-3 h-3" />{b.parent.id}</Link>}
         {b?.autoStart && backlog && <span className="inline-flex items-center gap-0.5 text-ok"><Zap aria-hidden className="w-3 h-3" />auto</span>}
       </div>
       {b?.bug && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-micro">
-          <span className="text-muted">Found by {b.bug.foundBy}{b.bug.foundIn ? <> in <Link to={`/home/${b.bug.foundIn}`} className="text-accent">{b.bug.foundIn}</Link></> : null}</span>
+          <span className="text-muted">Found by {b.bug.foundBy}{b.bug.foundIn ? <> in <Link to={`/tasks/${b.bug.foundIn}`} className="text-accent">{b.bug.foundIn}</Link></> : null}</span>
           {b.bug.reproduced === 'yes' && <span className="rounded-full border border-danger/30 px-1.5 py-0.5 text-danger">reproduced</span>}
           {b.bug.reproduced === 'no' && <span className="rounded-full border border-ok/30 px-1.5 py-0.5 text-ok">not reproduced</span>}
           {b.bug.reproduced === 'pending' && <span className="rounded-full border border-line px-1.5 py-0.5 text-muted">to reproduce</span>}
@@ -252,7 +248,7 @@ function TaskCard({ item: t, backlog, canUp, canDown, onMove, onBoard, onStart }
         <ul aria-label="Waits for" className="mt-1.5 flex flex-wrap gap-1">
           {b.dependsOn.map((d) => (
             <li key={d.id}>
-              <Link to={`/home/${d.id}`} title={`${d.gate === 'start' ? 'Starts after' : d.gate === 'release' ? 'Goes to staging after' : 'Related to'} ${d.title}`}
+              <Link to={`/tasks/${d.id}`} title={`${d.gate === 'start' ? 'Starts after' : d.gate === 'release' ? 'Goes to staging after' : 'Related to'} ${d.title}`}
                 className={clsx('inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-micro border',
                   d.met ? 'border-ok/30 text-ok' : 'border-warn/40 text-warn')}>
                 <Link2 aria-hidden className="w-3 h-3" />{d.id}{d.gate === 'release' ? ' · staging' : d.gate === 'link' ? ' · related' : ''}
@@ -300,7 +296,7 @@ function InitiativeCard({ item: t, parts }: { item: OverviewItem; parts: Overvie
     <li className={clsx(cardClass('sm'), t.group === 'needs_you' && 'border-warn/40')}>
       <div className="flex items-start gap-2">
         <Badge tone={p.tone}>{p.label}</Badge>
-        <Link to={`/home/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold line-clamp-2 hover:text-accent">{t.title}</Link>
+        <Link to={`/tasks/${t.id}`} className="min-w-0 flex-1 text-sm font-semibold line-clamp-2 hover:text-accent">{t.title}</Link>
         <span className="text-xs text-muted tabular-nums">{done}/{parts.length}</span>
       </div>
       <div className="mt-1 text-xs text-muted">{t.line}</div>
@@ -311,7 +307,7 @@ function InitiativeCard({ item: t, parts }: { item: OverviewItem; parts: Overvie
       <ul aria-label="Parts" className="mt-2 flex flex-wrap gap-1.5">
         {parts.map((c) => (
           <li key={c.id}>
-            <Link to={`/home/${c.id}`} title={`${c.title}: ${c.line}`}
+            <Link to={`/tasks/${c.id}`} title={`${c.title}: ${c.line}`}
               className={clsx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-micro',
                 c.state === 'deployed' ? 'border-ok/30 text-ok' : c.group === 'needs_you' ? 'border-warn/40 text-warn' : c.state === 'failed' ? 'border-danger/30 text-danger' : 'border-line text-muted')}>
               {c.id}{c.projectName ? ` · ${c.projectName}` : ''}

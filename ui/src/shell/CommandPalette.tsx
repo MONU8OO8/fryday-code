@@ -52,7 +52,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     ];
     const pages: Hit[] = NAV.map((n) => ({ id: `p:${n.to}`, group: 'Go to', label: n.label, hint: n.hint, icon: n.icon, run: go(n.to) }));
     const tasks: Hit[] = (overview.data?.tasks ?? []).map((t) => ({ id: `t:${t.id}`, group: 'Tasks', label: t.title, hint: `${t.id} · ${t.line}`, run: go(taskPath(t.id)) }));
-    const repos: Hit[] = (projects.data ?? []).map((p) => ({ id: `r:${p.id}`, group: 'Projects', label: p.name, hint: 'open its project settings', icon: FolderGit2, run: go('/setup/projects') }));
+    const repos: Hit[] = (projects.data ?? []).map((p) => ({ id: `r:${p.id}`, group: 'Projects', label: p.name, hint: 'open its project settings', icon: FolderGit2, run: go('/settings/projects') }));
     const all = [...actions, ...pages, ...tasks, ...repos];
     if (!s) return [...actions.slice(0, 1), ...pages, ...tasks.slice(0, 6)];
     return all.filter((h) => match(h.label, s) || (h.hint && match(h.hint, s))).slice(0, 30);

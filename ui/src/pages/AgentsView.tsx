@@ -4,13 +4,13 @@
  * for the last 7 and 30 days. Below, where the tokens went by agent.
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Square, Gauge, Cpu } from 'lucide-react';
 import clsx from 'clsx';
-import { useSse, useCoreApi } from '../hooks/useSse';
-import { toolLabel } from '../hooks/useRunActivity';
-import { Badge, Button, Card, EmptyState, PageHeader, askConfirm } from '../ui';
+import { useCoreApi } from '../hooks/useSse';
+import { useLanes, useUsageByRole } from '../data/queries';
+import { Alert, Badge, Button, Card, EmptyState, PageHeader, SkeletonRows, askConfirm } from '../ui';
 import { look, fmtTokens, countedTokens, fmtDuration, modelName } from '../agents';
 import RunDrawer from '../components/RunDrawer';
 import ScoreStrip from '../components/ScoreStrip';
@@ -178,25 +178,15 @@ function ByRole({ roles, days, setDays }: { roles: RoleUsage[]; days: number; se
 }
 
 export default function AgentsView() {
-  const [lanes, setLanes] = useState<Lane[]>([]);
-  const [roles, setRoles] = useState<RoleUsage[]>([]);
+  const lanesQuery = useLanes();
   const [days, setDays] = useState(7);
+  const rolesQuery = useUsageByRole(days);
   const [open, setOpen] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(Date.now());
   const api = useCoreApi();
-  const timer = useRef<number | null>(null);
-
-  const refresh = () => {
-    api.get('/agents/roles').then((d) => { setLanes(Array.isArray(d?.lanes) ? d.lanes : []); setFailed(false); }).catch(() => setFailed(true));
-  };
-  const refreshSoon = () => {
-    if (timer.current !== null) return;
-    timer.current = window.setTimeout(() => { timer.current = null; refresh(); }, 800);
-  };
-  useEffect(() => { refresh(); }, []);
-  useEffect(() => { api.get(`/usage/by-role?days=${days}`).then((d) => setRoles(d?.roles ?? [])).catch(() => {}); }, [days]);
-  useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
+  const lanes = lanesQuery.data ?? [];
+  const roles = (rolesQuery.data ?? []) as RoleUsage[];
+  const refresh = () => void lanesQuery.refetch();
 
   const working = lanes.reduce((n, l) => n + l.live.length, 0);
   useEffect(() => {
@@ -204,23 +194,6 @@ export default function AgentsView() {
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [working]);
-
-  useSse('/api/events', (ev) => {
-    const type = ev['type'];
-    if (type === 'run_started' || type === 'run_exit') { refreshSoon(); return; }
-    if (type !== 'run_event' || ev['kind'] !== 'assistant') return;
-    const runId = ev['runId'];
-    const tools = (ev['tools'] as string[] | undefined) ?? [];
-    const inputs = (ev['toolInputs'] as string[] | undefined) ?? [];
-    const step = { tool: tools.length ? toolLabel(tools[tools.length - 1]!) : null, hint: inputs[inputs.length - 1] ?? '', text: String(ev['text'] ?? '').slice(0, 280) };
-    let known = false;
-    setLanes((prev) => prev.map((lane) => {
-      if (!lane.live.some((r) => r.runId === runId)) return lane;
-      known = true;
-      return { ...lane, live: lane.live.map((r) => (r.runId === runId ? { ...r, now: step } : r)) };
-    }));
-    if (!known) refreshSoon();
-  });
 
   const kill = async (run: LaneRun, who: string) => {
     if (!await askConfirm(`Stop the ${who}${run.taskId ? ` on ${run.taskId}` : ''}? The task is handed back to you.`)) return;
@@ -235,10 +208,11 @@ export default function AgentsView() {
         subtitle={working > 0 ? `${working} agent${working === 1 ? '' : 's'} working now. Open any run to see each step it took.` : 'No agent is working now. Open any run to see each step it took.'} />
       <p className="text-xs text-muted">Each figure: the last 7 days, and on the right the last 30. An arrow shows the week doing better or worse than the month.</p>
 
-      {failed && <p role="alert" className="text-sm text-danger">Could not load the agents. Is FryDay running?</p>}
-      {!failed && lanes.length === 0 && (
+      {lanesQuery.isPending && <SkeletonRows rows={4} />}
+      {lanesQuery.error && <Alert tone="danger" title="Could not load the agents" onRetry={refresh}>{lanesQuery.error.message}</Alert>}
+      {lanesQuery.isSuccess && lanes.every((l) => l.live.length === 0 && l.recent.length === 0) && (
         <Card><EmptyState compact icon={<Cpu className="h-5 w-5" />} title="No agent has run yet" text="Put a task on the board, or talk to FryDay in the console."
-          action={<><Link to="/home/new" className="text-sm font-semibold text-accent hover:underline">New task</Link><Link to="/setup/console" className="text-sm font-semibold text-accent hover:underline">Open the console</Link></>} /></Card>
+          action={<><Link to="/tasks/new" className="text-sm font-semibold text-accent hover:underline">New task</Link><Link to="/settings/console" className="text-sm font-semibold text-accent hover:underline">Open the console</Link></>} /></Card>
       )}
 
       <div className="space-y-3">

@@ -5,12 +5,11 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { FileText, Search, Pencil, Terminal, Plug, Globe, MessageSquare, Wrench, Flag, X, type LucideIcon } from 'lucide-react';
 import { useCoreApi } from '../hooks/useSse';
-import { Badge } from '../ui';
+import { Badge, SheetFrame } from '../ui';
 import { look, fmtTokens, fmtDuration, modelName } from '../agents';
 import { RUN_STATE, type RunSummary, type StepKind, type TimelinePage, type TimelineStep } from '../runTypes';
 
@@ -130,24 +129,15 @@ export default function RunDrawer({ runId, onClose }: { runId: string | null; on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId, live]);
 
-  useEffect(() => {
-    if (!runId) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [runId, onClose]);
-
   if (!runId) return null;
   const run = summary?.run;
   const l = look(run?.role ?? 'system');
   const Icon = l.icon;
   const state = run ? RUN_STATE[live ? 'running' : run.state] ?? { label: run.state, tone: 'neutral' as const } : null;
 
-  return createPortal(
-    <div className="fixed inset-0 z-40 flex items-end md:items-stretch justify-end" role="presentation">
-      <button type="button" aria-label="Close" tabIndex={-1} className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <aside role="dialog" aria-modal="true" aria-label={`${run?.who ?? 'Agent'} run`}
-        className="drawer-in relative flex h-[88vh] md:h-full w-full max-w-2xl flex-col rounded-t-2xl md:rounded-none border-t md:border-t-0 md:border-l border-line bg-surface shadow-xl">
+  return (
+    <SheetFrame open onClose={onClose} label={`${run?.who ?? 'Agent'} run`}>
+      <div className="flex min-h-0 flex-1 flex-col">
         <span aria-hidden className="md:hidden mx-auto mt-2 h-1 w-10 rounded-full bg-line" />
         <header className="border-b border-line p-4">
           <div className="flex items-start gap-3">
@@ -243,8 +233,7 @@ export default function RunDrawer({ runId, onClose }: { runId: string | null; on
               : <p className="text-sm text-muted">{summary.diff.note}</p>
           )}
         </div>
-      </aside>
-    </div>,
-    document.body,
+      </div>
+    </SheetFrame>
   );
 }
