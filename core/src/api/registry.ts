@@ -14,11 +14,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/db.js';
 import { forgetProject, refreshProject } from '../knowledge/graph.js';
-import { listRepos, getRepo, overrideRepo, setVerified, saveProject, removeProject, ProjectError } from '../registry/registry.js';
+import { listRepos, getRepo, overrideRepo, setVerified, saveProject, removeProject, setAllowedProviders, ProjectError } from '../registry/registry.js';
+import { LOOP_PROVIDERS } from '../settings.js';
+import { fail, invalid, ownerAtUi } from './respond.js';
 import { detectProject, cloneRepository, DetectError } from '../registry/detect.js';
 import { getConfig } from '../config.js';
 import { emitOnChange } from './events.js';
-import { invalid } from './respond.js';
 
 export const registryRouter = Router();
 
@@ -106,6 +107,16 @@ registryRouter.patch('/:id', (req, res) => {
   if (!getRepo(req.params['id'])) { res.status(404).json({ error: 'Project not found' }); return; }
   respond(res, () => overrideRepo(req.params['id'], parsed.data));
   if (parsed.data.prodBranch || parsed.data.localPath) void refreshProject(req.params['id']).catch(() => undefined);
+});
+
+// Which providers besides Anthropic may be sent this project's code: the owner's choice, at the UI only.
+const ProvidersBody = z.object({ allowed: z.array(z.enum(LOOP_PROVIDERS)).max(3) });
+registryRouter.put('/:id/providers', (req, res) => {
+  if (!ownerAtUi(res, 'Choose where a project may be sent in the FryDay Code UI')) return;
+  if (!getRepo(req.params['id'])) { fail(res, 404, 'Project not found'); return; }
+  const body = ProvidersBody.safeParse(req.body ?? {});
+  if (!body.success) { invalid(res, body.error, 'allowed must list openai, gemini or xai'); return; }
+  res.json(setAllowedProviders(req.params['id'], body.data.allowed));
 });
 
 registryRouter.post('/:id/verify', (req, res) => {

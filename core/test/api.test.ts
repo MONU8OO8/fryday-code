@@ -27,6 +27,7 @@ import { approvalsRouter } from '../src/api/approvals';
 import { usageRouter } from '../src/api/usage';
 import { sseEmit, sseHandler, missedSince } from '../src/api/events';
 import { activityRouter } from '../src/api/activity';
+import { runnersRouter } from '../src/api/runners';
 import { addMessage } from '../src/pipeline/thread';
 
 let server: http.Server;
@@ -44,6 +45,7 @@ before(async () => {
   app.use('/api/approvals', approvalsRouter);
   app.use('/api/usage', usageRouter);
   app.use('/api/activity', activityRouter);
+  app.use('/api/runners', runnersRouter);
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
@@ -261,4 +263,21 @@ test('the overview says which station of the team room each moving task is at', 
   assert.equal(item.station, 'analyst');
   const queued = createTask('Waiting', 'not started');
   assert.equal(((await call('GET', '/tasks/overview')).body['tasks'] as Array<{ id: string; station: string | null }>).find((i) => i.id === queued.id)!.station, null);
+});
+
+test('provider keys: only the owner at the UI sets one, none is ever returned, an unknown provider is a 404', async () => {
+  const key = 'sk-api-test-key-0123456789abcdef';
+  const asToken = (method: string, p: string, body?: unknown) => fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', 'x-test-via': 'token' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  assert.equal((await asToken('PUT', '/runners/providers/openai/key', { key })).status, 403, 'a caller with the token cannot set it');
+  assert.equal((await asToken('POST', '/runners/providers/openai/check')).status, 403);
+  assert.equal((await call('PUT', '/runners/providers/mistral/key', { key })).status, 404);
+  assert.equal((await call('PUT', '/runners/providers/openai/key', { key: 'short' })).body['code'], 'invalid');
+  const set = await call('PUT', '/runners/providers/openai/key', { key });
+  assert.equal(set.status, 200);
+  const all = JSON.stringify((await call('GET', '/runners')).body);
+  assert.equal(all.includes(key), false, 'the key is never returned');
+  assert.match(all, /"id":"openai","name":"OpenAI \(GPT\)","company":"OpenAI","keySet":true/);
+  assert.equal((await call('DELETE', '/runners/providers/openai/key')).status, 200);
+  assert.match(JSON.stringify((await call('GET', '/runners')).body), /"id":"openai"[^}]*"keySet":false/);
+  assert.equal((await call('POST', '/runners/providers/openai/check')).status, 409, 'no key: nothing to check');
 });

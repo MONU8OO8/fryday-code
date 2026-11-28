@@ -26,6 +26,8 @@ const BUSY = [
   /^\s*API Error\b[^\n]*?\b(?:429|529)\b/i,
   /\bstatus(?: code)?\W{0,3}(?:429|529)\b/i,
   /\b(?:overloaded_error|rate_limit_error)\b/,
+  // The agent loop's own word for a provider that is busy or unreachable (runner/loop/providers/http.ts).
+  /^\s*API Error\b[^\n]*\bprovider_busy\b/,
 ];
 
 /** Whether a run's error (`exit.error` / `runs.error_msg`) says the AI service was briefly unavailable. */

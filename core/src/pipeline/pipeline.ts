@@ -22,6 +22,7 @@
  * recoverInterruptedTasks().
  */
 
+import { runnerFor } from '../runner/runners.js';
 import fs from 'fs';
 import path from 'path';
 import { getDb } from '../db/db.js';
@@ -740,7 +741,7 @@ const WARM_RESUME_MS = 4 * 60_000;
 const REPORT_CHARS = 2500;
 const ROUND_DIFF_CHARS = 14_000;
 
-interface CoderRun { session_id: string | null; round: number; started_at: number; ended_at: number | null; result_text: string | null }
+interface CoderRun { session_id: string | null; round: number; started_at: number; ended_at: number | null; result_text: string | null; engine: string }
 
 /**
  * Where a later round starts from, instead of the whole earlier conversation: the task, the plan,
@@ -776,14 +777,16 @@ async function startCoder(taskId: string, round: number, feedback: string | null
   const plan = planOf(task);
 
   const previous = getDb()
-    .prepare(`SELECT session_id, round, started_at, ended_at, result_text FROM runs WHERE task_id = ? AND role = 'coder' AND session_id IS NOT NULL ORDER BY started_at DESC LIMIT 1`)
+    .prepare(`SELECT session_id, round, started_at, ended_at, result_text, engine FROM runs WHERE task_id = ? AND role = 'coder' AND session_id IS NOT NULL ORDER BY started_at DESC LIMIT 1`)
     .get(taskId) as CoderRun | undefined;
   // Resumed only to finish a run that was cut off a moment ago on the same model: then the
   // conversation is still in the prompt cache. Every other later round starts fresh from a packet.
   const interrupted = feedback === CONTINUE_PROMPT || feedback === RETRY_PROMPT;
   const warm = !!previous?.session_id && previous.ended_at !== null && Date.now() - previous.ended_at < WARM_RESUME_MS
     // The model this round gets is the one the cut-off run had (no escalation in between).
-    && runSettingsFor('coder', previous.round).model === runSettingsFor('coder', round).model;
+    && runSettingsFor('coder', previous.round).model === runSettingsFor('coder', round).model
+    // Only on the same engine, and only one that can continue a session (the agent loop cannot).
+    && previous.engine === runSettingsFor('coder', round).engine && runnerFor(previous.engine).caps.resume;
   const resume = interrupted && warm ? previous!.session_id! : undefined;
 
   if (taskTokensLeft(taskId) <= 0) { askToContinue(taskId, { role: 'coder', round }, 'task'); return; }

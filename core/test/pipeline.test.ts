@@ -637,7 +637,12 @@ test('only a busy AI service counts as a failure worth one more try', () => {
     'API Error: Repeated 529 Overloaded errors',
     'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}',
     'Request failed with status code 429',
+    'API Error: 503 provider_busy (stub error)',
+    'API Error: network provider_busy (fetch failed)',
   ]) assert.equal(isBusyServiceError(busy), true, busy);
+  for (const notBusy of ['API Error: the account is out of credit or over its spending limit (x)', 'API Error: 401 the provider refused the key (x)']) {
+    assert.equal(isBusyServiceError(notBusy), false, notBusy);
+  }
   for (const other of [
     'Not logged in', 'agent exited without a result', 'Error: test failed at line 429', '', null, undefined,
     'API Error: 500 Internal server error',

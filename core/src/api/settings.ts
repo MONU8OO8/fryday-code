@@ -6,7 +6,8 @@
 
 import { Router } from 'express';
 import { sseEmit } from './events.js';
-import { getSettings, updateSettings, defaultSettings, SettingsError, MODELS, EFFORTS, ROLES, CURSOR_ROLES } from '../settings.js';
+import { getSettings, updateSettings, defaultSettings, SettingsError, MODELS, EFFORTS, ROLES, CURSOR_ROLES, LOOP_PROVIDERS } from '../settings.js';
+import { PROVIDER_LABEL, providerKeySet } from '../runner/keys.js';
 
 export const settingsRouter = Router();
 
@@ -19,6 +20,8 @@ settingsRouter.get('/', (_req, res) => {
     roles: ROLES,
     // Roles that may run on the Cursor CLI: read-only ones only.
     cursorRoles: CURSOR_ROLES,
+    // The agent loop's providers, and whether the owner has set each one's key (never the key).
+    loopProviders: LOOP_PROVIDERS.map((id) => ({ id, ...PROVIDER_LABEL[id], keySet: providerKeySet(id) })),
     // When set, this environment variable forces one model for every agent.
     modelOverride: process.env.FRYDAY_MODEL || null,
   });

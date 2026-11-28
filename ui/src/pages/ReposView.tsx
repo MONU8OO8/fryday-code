@@ -11,6 +11,7 @@ import RunProfileFields, { describeRunProfile, type RunProfile } from '../featur
 import { Button, Badge, Card, EmptyState, Field, PageHeader, askConfirm } from '../ui';
 import DeployerFields, { describeDeployer, type Deployer } from '../features/settings/DeployerFields';
 import { errorText } from '../data/apiError';
+import { DATA_USE, PROVIDERS, type ProviderId } from '../features/settings/providers';
 
 interface Project {
   id: string;
@@ -28,6 +29,8 @@ interface Project {
   deployerConfig: Deployer | null;
   verified: boolean;
   notes: string;
+  /** Providers besides Anthropic this project's code may be sent to (the owner's choice). */
+  allowedProviders: ProviderId[];
 }
 interface Detection {
   facts: Project;
@@ -213,6 +216,12 @@ export default function ReposView() {
       setError(errorText(err));
     }
   };
+  const allow = async (p: Project, id: ProviderId, on: boolean) => {
+    const company = PROVIDERS.find((x) => x.id === id)!.company;
+    if (on && !await askConfirm(`Allow agents set to ${company} to work on ${p.name}?\n\n${DATA_USE[id]}`)) return;
+    const allowed = on ? [...(p.allowedProviders ?? []), id] : (p.allowedProviders ?? []).filter((x) => x !== id);
+    void act(() => api.put(`/projects/${p.id}/providers`, { allowed }));
+  };
   const remove = async (p: Project) => {
     if (!await askConfirm(`Remove ${p.name} from FryDay Code?\n\nYour clone at ${p.localPath} is not touched.`)) return;
     void act(() => api.del(`/projects/${p.id}`));
@@ -260,6 +269,18 @@ export default function ReposView() {
                       {p.runProfile?.api && (
                         <span className="ml-3">reads <span className={reads[p.id]?.length ? 'text-fg' : ''}>{reads[p.id]?.join(', ') || 'no data connection'}</span></span>
                       )}
+                    </dd>
+                    <dt>May be sent to</dt>
+                    <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-fg">Anthropic</span>
+                      {PROVIDERS.map((x) => (
+                        <label key={x.id} className="flex items-center gap-1.5" title={DATA_USE[x.id]}>
+                          <input type="checkbox" className="h-3.5 w-3.5" aria-label={`Allow ${x.company} for ${p.name}`}
+                            checked={(p.allowedProviders ?? []).includes(x.id)} onChange={(e) => void allow(p, x.id, e.target.checked)} />
+                          <span className={(p.allowedProviders ?? []).includes(x.id) ? 'text-fg' : ''}>{x.company}</span>
+                        </label>
+                      ))}
+                      {(p.allowedProviders ?? []).includes('gemini') && <span className="text-xs text-warn">Free-tier Gemini keys may be used for training</span>}
                     </dd>
                     <dt>Folder</dt>
                     <dd className="truncate font-mono text-xs">{p.localPath}</dd>

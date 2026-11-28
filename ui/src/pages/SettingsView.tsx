@@ -4,9 +4,10 @@ import clsx from 'clsx';
 import { useCoreApi } from '../hooks/useSse';
 import { Badge, Button, Card, PageHeader, Section, controlClass } from '../ui';
 import { look, fmtTokens, parseTokens, countedTokens, modelName } from '../agents';
+import { MODEL_HINT, type ProviderId, type ProviderView } from '../features/settings/providers';
 
 /** Token limits are whole numbers of counted tokens (input + output + cache writes). */
-interface RoleSettings { engine: 'claude' | 'cursor'; cursorModel: string; model: string; effort: string; tokenLimit: number; timeoutMinutes: number }
+interface RoleSettings { engine: 'claude' | 'cursor' | 'loop'; cursorModel: string; provider: ProviderId; apiModel: string; model: string; effort: string; tokenLimit: number; timeoutMinutes: number }
 interface Settings {
   roles: Record<string, RoleSettings>;
   coderEscalation: { fromRound: number; model: string } | null;
@@ -19,6 +20,7 @@ interface Settings {
   maxAgents: number;
   installDomains: string[];
   alerts: { mac: boolean };
+  providersAcrossProjects: ProviderId[];
 }
 interface SettingsPayload {
   settings: Settings;
@@ -27,6 +29,7 @@ interface SettingsPayload {
   efforts: string[];
   roles: string[];
   cursorRoles: string[];
+  loopProviders: ProviderView[];
   modelOverride: string | null;
 }
 interface SystemInfo {
@@ -78,6 +81,8 @@ export default function SettingsView() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [week, setWeek] = useState<Record<string, RoleUsage>>({});
+  /** Roles switched to the agent loop that have no model id yet: saved once the id is typed. */
+  const [pendingLoop, setPendingLoop] = useState<Record<string, ProviderId>>({});
   const api = useCoreApi();
 
   useEffect(() => {
@@ -139,6 +144,20 @@ export default function SettingsView() {
               const rs = s.roles[role]!;
               const label = ROLE_LABEL[role] ?? { name: role, job: '' };
               const set = (change: Partial<RoleSettings>) => save({ roles: { [role]: change } }, label.name);
+              const pending = pendingLoop[role];
+              const onLoop = rs.engine === 'loop' || pending !== undefined;
+              const provider = pending ?? rs.provider;
+              const unpend = () => setPendingLoop((m) => { const { [role]: _gone, ...rest } = m; return rest; });
+              const chooseEngine = (engine: RoleSettings['engine']) => {
+                if (engine === 'loop' && !rs.apiModel) { setPendingLoop((m) => ({ ...m, [role]: rs.provider })); return; }
+                unpend();
+                if (engine !== rs.engine) void set({ engine });
+              };
+              const chooseProvider = (p: ProviderId) => (pending !== undefined ? setPendingLoop((m) => ({ ...m, [role]: p })) : void set({ provider: p }));
+              const chooseModel = (v: string) => {
+                if (!v) return;
+                if (pending !== undefined) { unpend(); void set({ engine: 'loop', provider, apiModel: v }); } else if (v !== rs.apiModel) void set({ apiModel: v });
+              };
               return (
                 <tr key={role} className="border-b border-line last:border-0">
                   <td className="p-3 align-top">
@@ -152,19 +171,52 @@ export default function SettingsView() {
                     )}
                   </td>
                   <td className="p-3 align-top">
-                    {data.cursorRoles.includes(role) ? (
-                      <select aria-label={`${label.name} engine`} className={cell} value={rs.engine} onChange={(e) => set({ engine: e.target.value as RoleSettings['engine'] })}>
-                        <option value="claude">Claude Code</option>
-                        <option value="cursor">Cursor CLI</option>
-                      </select>
-                    ) : <span className="text-muted" title="Agents that change code or reach a running service run only on Claude Code, where every tool call passes FryDay's guard.">Claude Code</span>}
+                    <select aria-label={`${label.name} engine`} className={cell} value={onLoop ? 'loop' : rs.engine} onChange={(e) => chooseEngine(e.target.value as RoleSettings['engine'])}>
+                      <option value="claude">Claude Code</option>
+                      <option value="loop">Your API key (GPT, Gemini, Grok)</option>
+                      {data.cursorRoles.includes(role) && <option value="cursor">Cursor CLI</option>}
+                    </select>
+                    {onLoop && (
+                      <div className="mt-1" title="FryDay's own agent loop: the model only asks for a tool, and FryDay checks each request with the same guard Claude Code's hook uses before carrying it out. Its shell runs in the same sandbox.">
+                        <Badge tone="ok">Same checks as Claude Code</Badge>
+                      </div>
+                    )}
                     {rs.engine === 'cursor' && (
                       <div className="mt-1" title="Cursor has no FryDay guard on each tool call. It reads a throwaway copy of the code, in ask mode, inside a sandbox around the whole program that reaches only Cursor's servers.">
                         <Badge tone="warn">Reduced isolation</Badge>
                       </div>
                     )}
                   </td>
-                  {rs.engine === 'cursor' ? (
+                  {onLoop ? (
+                    <>
+                      <td className="p-3 align-top">
+                        <div className="flex flex-col gap-1">
+                          <select aria-label={`${label.name} provider`} className={clsx(cell, '!w-40')} value={provider} onChange={(e) => chooseProvider(e.target.value as ProviderId)}>
+                            {data.loopProviders.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                          </select>
+                          <input
+                            aria-label={`${label.name} ${provider} model id`} className={clsx(cell, '!w-40 font-mono text-xs')} placeholder={MODEL_HINT[provider]}
+                            defaultValue={pending !== undefined ? '' : rs.apiModel} key={`${role}-am-${provider}-${rs.apiModel}-${pending ?? ''}`}
+                            onBlur={(e) => chooseModel(e.target.value.trim())}
+                          />
+                        </div>
+                        {!data.loopProviders.find((p) => p.id === provider)?.keySet && (
+                          <div className="mt-1 max-w-[11rem] text-xs text-warn">No key yet: add it on the Connections page.</div>
+                        )}
+                        {pending !== undefined && <div className="mt-1 max-w-[11rem] text-xs text-warn">Type the model id to switch; Check on the Connections page lists them.</div>}
+                      </td>
+                      <td className="p-3 align-top">
+                        {provider === 'xai' ? <span className="text-muted">None</span> : (
+                          <select aria-label={`${label.name} effort`} className={cell} value={rs.effort} onChange={(e) => set({ effort: e.target.value })}>
+                            {data.efforts.map((e) => <option key={e} value={e}>{e}</option>)}
+                          </select>
+                        )}
+                      </td>
+                      <td className="p-3 align-top">
+                        <TokenInput value={rs.tokenLimit} label={`${label.name} token limit per run`} onSave={(n) => void set({ tokenLimit: n })} onBad={badTokens} />
+                      </td>
+                    </>
+                  ) : rs.engine === 'cursor' ? (
                     <>
                       <td className="p-3 align-top">
                         <input
@@ -221,6 +273,22 @@ export default function SettingsView() {
             })}
           </tbody>
         </table>
+      </Card>
+      </Section>
+
+      <Section title="Your own API keys">
+      <Card padding="none" className="text-sm">
+        <div className="flex flex-wrap items-center gap-3 p-4">
+          <span className="min-w-[14rem] flex-1 text-fg">Agents that read across your projects
+            <span className="block text-xs text-muted">FryDay in chat and the Reflector can read text from several projects at once, so a project's own allowance cannot decide for them. Tick a provider only if every project may be sent to it. An agent set to a provider that is not ticked comes back to you; FryDay never uses Claude in its place.</span>
+          </span>
+          {data.loopProviders.map((p) => (
+            <label key={p.id} className="flex items-center gap-1.5 text-xs text-muted">
+              <input type="checkbox" className="h-4 w-4" checked={s.providersAcrossProjects.includes(p.id)}
+                onChange={(e) => void save({ providersAcrossProjects: e.target.checked ? [...s.providersAcrossProjects, p.id] : s.providersAcrossProjects.filter((x) => x !== p.id) }, 'Across projects')} />{p.company}
+            </label>
+          ))}
+        </div>
       </Card>
       </Section>
 

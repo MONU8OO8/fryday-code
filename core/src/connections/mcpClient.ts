@@ -27,6 +27,8 @@ export interface McpToolResult {
   isError: boolean;
   /** The text parts of the answer, joined. */
   text: string;
+  /** Image parts (a screenshot), base64. */
+  images: Array<{ mediaType: string; data: string }>;
 }
 
 export class McpError extends Error {}
@@ -122,7 +124,11 @@ export class McpClient {
     const result = (await this.request('tools/call', { name, arguments: args })) as { isError?: unknown; content?: unknown };
     const parts = Array.isArray(result?.content) ? result.content : [];
     const text = parts.map((p) => ((p as { type?: unknown; text?: unknown }).type === 'text' ? String((p as { text?: unknown }).text ?? '') : '')).filter(Boolean).join('\n');
-    return { isError: result?.isError === true, text };
+    const images = parts.flatMap((p) => {
+      const part = p as { type?: unknown; data?: unknown; mimeType?: unknown };
+      return part.type === 'image' && typeof part.data === 'string' ? [{ mediaType: typeof part.mimeType === 'string' ? part.mimeType : 'image/png', data: part.data }] : [];
+    });
+    return { isError: result?.isError === true, text, images };
   }
 
   /** Stop the server and everything it started. */

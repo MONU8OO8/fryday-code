@@ -8,7 +8,7 @@ this repo decides what those agents can touch. Treat every change as security-re
 - `core/` — the engine (TypeScript, run with tsx; Express, better-sqlite3). Entry: `core/src/server.ts`.
   Docker detection and the sandbox's nested mode are in `core/src/platform.ts` (Docker only); on Linux
   the testers are not offered (`verify/service.ts` `serviceUnreachableReason`).
-  - `runner/` starts and follows agents; `runner/runners.ts` holds the engines (Claude Code, Cursor CLI, SSH stub) · `guard/` what an agent may do · `pipeline/` the task flow,
+  - `runner/` starts and follows agents; `runner/runners.ts` holds the engines (Claude Code, Cursor CLI, the agent loop, SSH stub); `runner/loop/` is FryDay's own tool loop for OpenAI, Gemini and Grok · `guard/` what an agent may do · `pipeline/` the task flow,
     intake, checks, verification, pushes, release · `verify/` the service under test, the testers' tools
     and reports · `knowledge/` project scan, service graph and the code index (`knowledge/index/`: what agents are given as relevant code; data only, never a tool) · `registry/` projects · `connections/` what works on this machine and which MCP servers
     a tester may read from · `deploy/` Jenkins and the staging deploy · `chatin/` reading the owner's Chat
@@ -80,11 +80,24 @@ this repo decides what those agents can touch. Treat every change as security-re
   real Jenkins. Never add a
   path around it. The one standing exception is `notify/`: status text about a task, sent only to the
   Chat space the owner set up, never code or file contents.
-- An engine other than Claude Code has no per-call guard, so it runs only read-only roles
-  (`RunnerCaps.roles` in `core/src/runner/runners.ts`, refused again in `settings.ts` and by the
-  supervisor) on a throwaway copy, with its whole process in the sandbox. Never offer such an engine to
-  a role that writes, runs commands or reaches a service. Test against
-  `core/test/fixtures/fake-cursor-agent.mjs`; `core/test/runners.test.ts` probes the sandbox.
+- An engine without a per-call guard runs only read-only roles (`RunnerCaps.roles` in
+  `core/src/runner/runners.ts`, refused again in `settings.ts` and by the supervisor) on a throwaway
+  copy, with its whole process in the sandbox. Never offer such an engine to a role that writes, runs
+  commands or reaches a service. Test against `core/test/fixtures/fake-cursor-agent.mjs`;
+  `core/test/runners.test.ts` probes the sandbox.
+- The agent loop (`core/src/runner/loop/`, engine `loop`) has a per-call guard of its own, so it may
+  run every role: the model only asks for a tool, and every request goes through one choke point
+  (`runTool.ts`) to the same `decide()` and policy as Claude Code's hook, then to executors that
+  re-check containment themselves; its shell runs in the OS sandbox. Only function tools are ever
+  sent to a provider (never a provider-side tool no guard could see), to a fixed address, redirects
+  refused. A provider key lives only in `<FRYDAY_HOME>/keys/` (0600), set at the UI by the owner,
+  never returned, never in an agent's environment or a log. A project's code goes to a provider only
+  when the owner allowed it for that project (`allowed_providers_json`; runs across projects need
+  `providersAcrossProjects`), checked in `startRun`; a refusal goes to the owner and never falls back
+  to Claude. A new loop tool needs a policy line, a `decide.mjs` rule, a test in
+  `core/test/loopTools.test.ts` and a probe in `core/scripts/redteam.ts` (`--engine loop`). Test
+  against `core/test/fixtures/stub-llm.ts`, never a real provider; `npm run provider-smoke` is the
+  only thing that spends tokens on a real key, and only when the owner asks for it.
 - An agent never chooses a branch, a project or a remote by itself. Core gathers the choices from git
   and the registry, the agent may only pick from that list, and core checks the pick against the list.
 - FryDay Code pushes to an existing branch only when every commit on it is the owner's own, and never
@@ -99,13 +112,16 @@ this repo decides what those agents can touch. Treat every change as security-re
 npm run typecheck
 npm test
 npm run redteam   # when guard, sandbox, supervisor, auth or anything an agent can reach changed
+npm run redteam:loop  # the same attacks through the agent loop (stand-in model, free): with redteam, and when runner/loop/ changed
 npm run e2e       # when the pipeline or a prompt changed
 npm run fresh     # when first-run, projects, installs or settings changed
 npm run intake    # when intake, questions, branch continuation or the Analyst's prompt changed
 npm run redteam:verify  # when the testers, their tools, the service sandbox or data connections changed
+npm run redteam:verify:loop  # the testers on the agent loop (stand-in model, free): with redteam:verify, and when runner/loop/ changed
 npm run verify    # when verification or a tester's prompt changed
 npm run deploy-check  # when release, deploy, Jenkins or alerts changed
 npm run token-bench -- --suite mid  # when what agents are given (prompts, packs, rounds) changed: tokens per passed task, against the saved baseline
+npm run provider-smoke -- --provider openai --model <id> --spend  # PAID, only with the owner's OK: one real task on that provider
 ```
 
 Rebuild the UI (`npm run build:ui`) after changing `ui/`, and look at it in a browser.

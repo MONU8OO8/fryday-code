@@ -28,8 +28,14 @@ import { writeRunGuard, type McpRule } from '../guard/runGuard.js';
 import { parseLine, type ClaudeEvent } from './streamParser.js';
 import { nestedSandbox } from '../platform.js';
 import { ciNetworkSettings, ciSandboxSettings, srtPkgDir } from '../pipeline/sandbox.js';
+import { API_MODEL } from '../settings.js';
+import { providerKeySet, PROVIDER_LABEL } from './keys.js';
+import { PROVIDERS } from './loop/providers/index.js';
+import type { ProviderId } from './loop/providers/types.js';
+import { LOOP_MARKER, type LoopConfig } from './loop/main.js';
+import { loopCommand } from './loop/launch.js';
 
-export type RunnerId = 'claude' | 'cursor' | 'claude-ssh';
+export type RunnerId = 'claude' | 'cursor' | 'loop' | 'claude-ssh';
 
 export interface RunnerCaps {
   /** Every tool call passes FryDay's guard hook. */
@@ -42,9 +48,13 @@ export interface RunnerCaps {
   budgetStop: boolean;
   /** Roles it may be used for. */
   roles: AgentRole[];
+  /** It can continue an earlier session (the Builder's warm resume). */
+  resume: boolean;
 }
 
 export interface PrepareInput {
+  /** The agent loop's provider (engine 'loop' only). */
+  provider?: ProviderId;
   runId: string;
   role: AgentRole;
   model: string;
@@ -113,7 +123,7 @@ export function supportsFlag(bin: string, flag: string): boolean {
 export const claudeRunner: AgentRunner = {
   id: 'claude',
   label: 'Claude Code',
-  caps: { guardHook: true, structuredOutput: true, osSandbox: 'shell', budgetStop: true, roles: ['fryday', 'analyst', 'planner', 'coder', 'tester', 'api_tester', 'ui_tester', 'reflector', 'system'] },
+  caps: { guardHook: true, structuredOutput: true, osSandbox: 'shell', budgetStop: true, resume: true, roles: ['fryday', 'analyst', 'planner', 'coder', 'tester', 'api_tester', 'ui_tester', 'reflector', 'system'] },
   available() {
     const bin = getConfig().claudeBin;
     return path.isAbsolute(bin) ? (fs.existsSync(bin) ? { ok: true } : { ok: false, why: `${bin} was not found` }) : findOnPath(bin) ? { ok: true } : { ok: false, why: 'claude is not on PATH' };
@@ -232,7 +242,7 @@ export function cursorSandbox(workspacePath: string, home: string, tmp: string, 
 export const cursorRunner: AgentRunner = {
   id: 'cursor',
   label: 'Cursor CLI (reduced isolation)',
-  caps: { guardHook: false, structuredOutput: false, osSandbox: 'whole-process', budgetStop: false, roles: ['analyst', 'planner'] },
+  caps: { guardHook: false, structuredOutput: false, osSandbox: 'whole-process', budgetStop: false, resume: true, roles: ['analyst', 'planner'] },
   processMarker: 'cursor-agent',
   available() {
     if (process.platform !== 'darwin' && process.platform !== 'linux') return { ok: false, why: 'the sandbox around Cursor needs macOS or Linux' };
@@ -340,14 +350,69 @@ export const sshRunner: AgentRunner = {
   id: 'claude-ssh',
   label: 'Claude Code on another machine (SSH)',
   // What it would have to keep to be offered: the same as local Claude Code, proven on a real machine.
-  caps: { guardHook: true, structuredOutput: true, osSandbox: 'shell', budgetStop: true, roles: [] },
+  caps: { guardHook: true, structuredOutput: true, osSandbox: 'shell', budgetStop: true, resume: true, roles: [] },
   processMarker: 'ssh',
   available: () => ({ ok: false, why: 'running agents on another machine is not built yet: there is no machine to prove the guard and the sandbox on' }),
   prepare() { throw new RunnerConfigError('Claude Code over SSH is not available'); },
   normalize: () => [],
 };
 
-export const RUNNERS: Record<RunnerId, AgentRunner> = { claude: claudeRunner, cursor: cursorRunner, 'claude-ssh': sshRunner };
+// ─── FryDay's own agent loop (OpenAI, Gemini, xAI) ────────────────────────────
+
+/** Output room per model turn, and the window old tool output is shortened to stay inside. */
+const LOOP_MAX_OUTPUT = 32_000;
+const LOOP_WINDOW = 128_000;
+const LOOP_MAX_TURNS = 200;
+
+export const loopRunner: AgentRunner = {
+  id: 'loop',
+  label: 'FryDay agent loop',
+  // Every tool call goes through the guard (runTool.ts) and the shell through the sandbox, as
+  // with Claude Code, so it may run every role. It cannot continue an earlier session.
+  caps: { guardHook: true, structuredOutput: true, osSandbox: 'shell', budgetStop: false, resume: false, roles: ['fryday', 'analyst', 'planner', 'coder', 'tester', 'api_tester', 'ui_tester', 'reflector', 'system'] },
+  processMarker: LOOP_MARKER,
+  available: () => ({ ok: true }),
+  prepare(input) {
+    const cfg = getConfig();
+    const provider = input.provider;
+    if (!provider || !PROVIDERS.includes(provider)) throw new RunnerConfigError('The agent loop needs a provider (OpenAI, Gemini or xAI)');
+    if (!providerKeySet(provider)) throw new RunnerConfigError(`No ${PROVIDER_LABEL[provider].name} key is set up (Connections)`);
+    if (!API_MODEL.test(input.model)) throw new RunnerConfigError(`"${input.model}" is not a model id`);
+    // A role with no tools still gets a folder of its own (empty), so its policy names one place.
+    const workspace = input.workspacePath ?? path.join(cfg.runsDir, `${input.runId}.empty`);
+    fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
+    if (input.mcp && !input.workspacePath) throw new Error('An agent with MCP tools must be confined to a workspace');
+    const guard = writeRunGuard({
+      runId: input.runId, role: input.role, workspacePath: workspace, runsDir: cfg.runsDir, structuredOutput: input.jsonSchema !== undefined,
+      mcpTools: input.mcp?.tools,
+    });
+    const testing = process.env['FRYDAY_TEST'] === '1';
+    const loopCfg: LoopConfig = {
+      runId: input.runId, role: input.role, provider, model: input.model,
+      // Reasoning effort is sent where the provider takes it; Grok models differ, so it is left out there.
+      effort: provider === 'xai' ? undefined : input.effort,
+      home: cfg.home, workspace, scratchRoot: cfg.scratchDir, policyPath: guard.policyPath, mcpConfigPath: input.mcp?.configPath,
+      jsonSchema: input.jsonSchema, system: input.appendSystemPrompt ?? '', maxOutputTokens: LOOP_MAX_OUTPUT, maxTurns: LOOP_MAX_TURNS, contextWindow: LOOP_WINDOW,
+      baseUrl: testing ? process.env['FRYDAY_LOOP_BASE_URL'] : undefined,
+    };
+    const cfgPath = path.join(cfg.runsDir, `${input.runId}.loop.json`);
+    fs.writeFileSync(cfgPath, JSON.stringify(loopCfg), { mode: 0o600 });
+    const cmd = loopCommand(cfgPath);
+    return {
+      bin: cmd.bin, args: cmd.args, stdinText: input.prompt, env: { ...cmd.env, ...(testing ? { FRYDAY_TEST: '1' } : {}) },
+      cleanup: () => {
+        fs.rmSync(cfgPath, { force: true });
+        if (!input.workspacePath) fs.rmSync(workspace, { recursive: true, force: true });
+      },
+    };
+  },
+  normalize(line) {
+    const e = parseLine(line);
+    return e ? [e] : [];
+  },
+};
+
+export const RUNNERS: Record<RunnerId, AgentRunner> = { claude: claudeRunner, cursor: cursorRunner, loop: loopRunner, 'claude-ssh': sshRunner };
 
 export function runnerFor(id: string | null | undefined): AgentRunner {
   return RUNNERS[(id ?? 'claude') as RunnerId] ?? claudeRunner;

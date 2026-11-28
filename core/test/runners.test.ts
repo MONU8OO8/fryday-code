@@ -278,7 +278,7 @@ test('the Cursor key is set and removed only by the owner at the UI, and never s
     assert.equal(listed.includes(NEW_KEY) || listed.includes(FAKE_KEY), false, 'the key is never returned');
     const view = JSON.parse(listed) as { runners: Array<{ id: string; available: boolean; caps: { roles: string[] } }>; cursor: { keySet: boolean } };
     assert.equal(view.cursor.keySet, true);
-    assert.deepEqual(view.runners.map((r) => r.id), ['claude', 'cursor', 'claude-ssh']);
+    assert.deepEqual(view.runners.map((r) => r.id), ['claude', 'cursor', 'loop', 'claude-ssh']);
     assert.deepEqual(view.runners.find((r) => r.id === 'cursor')!.caps.roles, ['analyst', 'planner']);
     assert.equal(view.runners.find((r) => r.id === 'claude-ssh')!.available, false);
     const removed = await (await call('DELETE', '/cursor/key', 'cookie')).json() as { cursor: { keySet: boolean } };

@@ -40,7 +40,7 @@ test('a project is added with sensible defaults and its facts can be changed', (
   assert.deepEqual(added, {
     id: 'svc', name: 'Service', localPath: '/repos/svc', remoteUrl: null, prodBranch: 'release', stgBranch: null,
     testCmd: null, lintCmd: null, typecheckCmd: null, installCmd: null, runProfile: null, deployer: null,
-    deployerConfig: null, verified: false, notes: '',
+    deployerConfig: null, verified: false, notes: '', allowedProviders: [],
   });
 
   const changed = overrideRepo('svc', { testCmd: 'npm test', stgBranch: 'stg', runProfile: { command: 'npm start', port: 3000 } });

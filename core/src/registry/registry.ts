@@ -32,6 +32,8 @@ export interface Project {
   /** The developer has confirmed these facts. Tasks only start on verified projects. */
   verified: boolean;
   notes: string;
+  /** AI providers besides Anthropic that may be sent this project's code and tasks (the agent loop). Set only by the owner at the UI. */
+  allowedProviders: string[];
 }
 
 /** What must be given to add a project; everything else has a default. */
@@ -41,7 +43,7 @@ interface ProjectRow {
   id: string; name: string; local_path: string; remote_url: string | null; prod_branch: string; stg_branch: string | null;
   test_cmd: string | null; lint_cmd: string | null; typecheck_cmd: string | null; install_cmd: string | null;
   run_profile_json: string | null; deployer: string | null; deployer_config_json: string | null;
-  verified: number; notes: string;
+  verified: number; notes: string; allowed_providers_json?: string;
 }
 
 const parse = (json: string | null): Record<string, unknown> | null => {
@@ -70,6 +72,7 @@ const fromRow = (r: ProjectRow): Project => ({
   deployerConfig: parse(r.deployer_config_json),
   verified: r.verified === 1,
   notes: r.notes,
+  allowedProviders: (() => { try { const v = JSON.parse(r.allowed_providers_json ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } })(),
 });
 
 export class ProjectError extends Error {}
@@ -137,7 +140,7 @@ function validate(p: Project): void {
 export function saveProject(input: NewProject): Project {
   const project: Project = {
     remoteUrl: null, stgBranch: null, testCmd: null, lintCmd: null, typecheckCmd: null, installCmd: null,
-    runProfile: null, deployer: null, deployerConfig: null, verified: false, notes: '',
+    runProfile: null, deployer: null, deployerConfig: null, verified: false, notes: '', allowedProviders: [],
     ...input,
   };
   validate(project);
@@ -152,6 +155,13 @@ export function overrideRepo(id: string, partial: Partial<Omit<Project, 'id'>>):
   const updated = { ...existing, ...partial, id };
   validate(updated);
   write(updated);
+  return getRepo(id)!;
+}
+
+/** Which providers besides Anthropic may be sent this project's code. Only the owner at the UI calls this. */
+export function setAllowedProviders(id: string, providers: string[]): Project {
+  if (!getRepo(id)) throw new ProjectError(`Unknown project: ${id}`);
+  getDb().prepare('UPDATE projects SET allowed_providers_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify([...new Set(providers)].sort()), nowMs(), id);
   return getRepo(id)!;
 }
 

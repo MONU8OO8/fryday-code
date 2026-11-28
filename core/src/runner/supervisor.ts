@@ -20,6 +20,9 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { getDb, nowMs } from '../db/db.js';
 import { getConfig } from '../config.js';
+import { getRepo } from '../registry/registry.js';
+import { PROVIDER_LABEL } from './keys.js';
+import type { ProviderId } from './loop/providers/types.js';
 import { ROLE_POLICIES, type AgentRole } from '../guard/policy.js';
 import type { McpRule } from '../guard/runGuard.js';
 import { runnerFor, type AgentRunner, type NormalizeContext } from './runners.js';
@@ -103,14 +106,15 @@ export function onRunExit(listener: RunExitListener): void {
 /** The only variables an agent inherits. Everything else in core's environment stays out. */
 const INHERITED_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR'];
 
-function agentEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
+function agentEnv(extra: Record<string, string>, anthropicKey: boolean): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const key of INHERITED_ENV) {
     if (process.env[key] !== undefined) env[key] = process.env[key];
   }
-  // With no API key the claude CLI uses its own login, so the variable is simply absent.
+  // With no API key the claude CLI uses its own login, so the variable is simply absent. Only
+  // Claude Code gets it: another engine has no use for it.
   const apiKey = getConfig().apiKey;
-  if (apiKey) env['ANTHROPIC_API_KEY'] = apiKey;
+  if (apiKey && anthropicKey) env['ANTHROPIC_API_KEY'] = apiKey;
   return { ...env, ...extra };
 }
 
@@ -154,6 +158,52 @@ interface FollowedRun {
 
 const followed = new Map<string, FollowedRun>();
 
+// ─── Which projects may be sent to another provider ───────────────────────────
+
+/** A run on another provider that the owner has not allowed for this project. */
+export class ProviderNotAllowedError extends Error {}
+
+/** Agents whose text spans projects (or comes before one is chosen): the install-wide allowance decides. */
+const ACROSS_PROJECTS = new Set(['fryday', 'reflector', 'system']);
+
+/** The task's project: its workspace's, else the one intake chose or the board planned. */
+function projectOfTask(taskId: string | null): string | null {
+  if (!taskId) return null;
+  const db = getDb();
+  const ws = db.prepare('SELECT repo_id FROM task_workspaces WHERE task_id = ? ORDER BY created_at DESC LIMIT 1').get(taskId) as { repo_id: string } | undefined;
+  if (ws) return ws.repo_id;
+  const row = db.prepare('SELECT metadata_json FROM tasks WHERE id = ?').get(taskId) as { metadata_json: string | null } | undefined;
+  try {
+    const meta = JSON.parse(row?.metadata_json ?? '{}') as { intake?: { repoId?: unknown }; plannedProject?: unknown };
+    const id = meta.intake?.repoId ?? meta.plannedProject;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The agent loop sends the prompt (code, tasks, diffs) to OpenAI, Google or xAI. Only where the
+ * owner allowed it: the task's project for an agent working on one project, and the install-wide
+ * allowance for an agent whose text spans projects or comes before one is chosen. Never a silent
+ * fall back to Claude: the caller hands the task to the owner with this message.
+ */
+function assertProviderAllowed(opts: RunOptions, provider: string): void {
+  const company = PROVIDER_LABEL[provider as ProviderId]?.company ?? provider;
+  const project = projectOfTask(opts.taskId);
+  if (ACROSS_PROJECTS.has(opts.role) || !project) {
+    if (!getSettings().providersAcrossProjects.includes(provider as ProviderId)) {
+      throw new ProviderNotAllowedError(`The ${opts.role === 'fryday' ? 'Lead' : opts.role} is set to ${company}, but agents that read across your projects may not send them to ${company}. Allow it in Settings, or set the agent back to Claude Code.`);
+    }
+  }
+  if (project) {
+    const repo = getRepo(project);
+    if (!repo?.allowedProviders.includes(provider)) {
+      throw new ProviderNotAllowedError(`This agent is set to ${company}, but ${repo?.name ?? project} has not allowed its code to be sent to ${company}. Allow it on the Projects page, or set the agent back to Claude Code.`);
+    }
+  }
+}
+
 // ─── Start ────────────────────────────────────────────────────────────────────
 
 /** Start an agent. Returns as soon as the process is spawned. */
@@ -185,8 +235,10 @@ export function startRun(opts: RunOptions): RunHandle {
   if (!runner.caps.roles.includes(opts.role)) throw new Error(`${runner.label} is not used for the ${opts.role}`);
   const ready = runner.available();
   if (!ready.ok) throw new Error(`${runner.label} cannot run: ${ready.why}`);
-  const runModel = runner.id === 'cursor' ? limits.cursorModel : model;
+  if (runner.id === 'loop') assertProviderAllowed(opts, limits.provider);
+  const runModel = runner.id === 'cursor' ? limits.cursorModel : runner.id === 'loop' ? limits.apiModel : model;
   const prepared = runner.prepare({
+    provider: limits.provider,
     runId, role: opts.role, model: runModel, effort: limits.effort, budgetUsd, prompt: opts.prompt, appendSystemPrompt: opts.appendSystemPrompt,
     jsonSchema: opts.jsonSchema, resumeSessionId: opts.resumeSessionId, workspacePath: opts.workspacePath, mcp: opts.mcp,
     stdioFiles: [promptPath, logPath, stderrPath(logPath)],
@@ -200,7 +252,7 @@ export function startRun(opts: RunOptions): RunHandle {
     FRYDAY_ROLE: opts.role,
     ...opts.extraEnv,
     ...prepared.env,
-  });
+  }, runner.id === 'claude');
 
   const db = getDb();
   db.prepare(`
@@ -413,7 +465,7 @@ export function reconcileRunsOnStartup(): void {
   for (const r of rows) {
     const runner = runnerFor(r.engine);
     // A pid can be reused by an unrelated process after a reboot; only trust it if it is still the agent's program.
-    const pid = r.pid !== null && isPidAlive(r.pid) && isAgentProcess(r.pid, runner.processMarker) ? r.pid : null;
+    const pid = r.pid !== null && isPidAlive(r.pid) && isAgentProcess(r.pid, runner.processMarker, runner.id === 'cursor') ? r.pid : null;
     follow({
       id: r.id, taskId: r.task_id, role: r.role, pid, logPath: r.log_path, offset: r.log_offset, deadlineAt: r.deadline_at,
       tokenLimit: r.token_limit, runner, ctx: { wantsJson: r.wants_json === 1, seq: 0 }, cleanup: () => undefined,
@@ -431,10 +483,11 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-function isAgentProcess(pid: number, marker: string): boolean {
+function isAgentProcess(pid: number, marker: string, sandboxed: boolean): boolean {
   try {
     const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
-    return command.includes(marker) || command.includes('sandbox-runtime');
+    // Only the Cursor engine runs inside the sandbox runtime; for any other a sandbox process is not ours.
+    return command.includes(marker) || (sandboxed && command.includes('sandbox-runtime'));
   } catch {
     return false;
   }

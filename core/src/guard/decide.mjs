@@ -29,6 +29,8 @@ const SECRET_OK = /(^|\/)\.env\.(example|sample|template)$/i;
 // Paths inside a writable root that are never an agent's to change: git internals and
 // Claude settings or hooks, which would run as the owner the next time they are loaded.
 const NO_WRITE = /(^|\/)(\.git(\/|$)|\.claude\/(settings[^/]*\.json|hooks(\/|$)))/;
+/** A path (relative to its write root) that no agent may write: git's own files, Claude settings and hooks. @param {string} rel */
+export const isProtectedWrite = (rel) => NO_WRITE.test(rel);
 
 // Programs an agent has no business running. Checked at command position (the first
 // word of each part of a pipeline or list), so the word may still appear as an argument.

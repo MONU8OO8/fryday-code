@@ -35,6 +35,12 @@ export interface SandboxedOptions {
    * service under test only: it still cannot reach any other machine.
    */
   localNetwork?: boolean;
+  /** The command may read the workspace but write only its temp folder. */
+  readOnlyWorkspace?: boolean;
+  /** Folders the command may not read even if another rule would allow it (FryDay's own state). */
+  denyReadPaths?: string[];
+  /** When the command ends, kill whatever it left running in the background too. */
+  sweep?: boolean;
 }
 
 export interface SandboxedResult {
@@ -128,19 +134,22 @@ function nodeInstallDir(): string {
   return path.dirname(path.dirname(fs.realpathSync(process.execPath)));
 }
 
-export function sandboxSettings(workspacePath: string, tmpDir: string, extraReadPaths: string[] = [], allowedDomains: string[] = [], localNetwork = false): Record<string, unknown> {
+export function sandboxSettings(
+  workspacePath: string, tmpDir: string, extraReadPaths: string[] = [], allowedDomains: string[] = [], localNetwork = false,
+  more: { readOnlyWorkspace?: boolean; denyReadPaths?: string[] } = {},
+): Record<string, unknown> {
   return {
     network: { allowedDomains, deniedDomains: [], ...(localNetwork ? { allowLocalBinding: true } : {}), ...ciNetworkSettings() },
     filesystem: {
       // An absolute path: this runtime does not expand a bare "~/" (verified by test).
-      denyRead: [os.homedir()],
+      denyRead: [os.homedir(), ...(more.denyReadPaths ?? [])],
       // The srt package directory must be readable so the apply-seccomp binary (vendor/seccomp/)
       // is accessible from inside the bubblewrap sandbox on Linux. Without this, when the project
       // lives under the home directory (e.g. on GitHub Actions where HOME=/home/runner), the
       // denyRead on the home directory hides the binary and bwrap cannot execute it.
       allowRead: [workspacePath, tmpDir, nodeInstallDir(), srtPkgDir(), ...extraReadPaths],
-      allowWrite: [workspacePath, tmpDir],
-      denyWrite: [],
+      allowWrite: more.readOnlyWorkspace ? [tmpDir] : [workspacePath, tmpDir],
+      denyWrite: more.readOnlyWorkspace ? [workspacePath] : [],
     },
     ...ciSandboxSettings(),
     // Docker only: see platform.ts.
@@ -231,7 +240,9 @@ export function runSandboxed(command: string, opts: SandboxedOptions): Promise<S
   const fakeHome = path.join(tmpDir, 'home');
   const settingsPath = path.join(opts.scratchRoot, `sbx-${id}.json`);
   fs.mkdirSync(fakeHome, { recursive: true });
-  fs.writeFileSync(settingsPath, JSON.stringify(sandboxSettings(opts.workspacePath, tmpDir, opts.extraReadPaths, opts.allowedDomains)), { mode: 0o600 });
+  fs.writeFileSync(settingsPath, JSON.stringify(sandboxSettings(opts.workspacePath, tmpDir, opts.extraReadPaths, opts.allowedDomains, false, {
+    readOnlyWorkspace: opts.readOnlyWorkspace, denyReadPaths: opts.denyReadPaths,
+  })), { mode: 0o600 });
 
   // The sandbox runtime keeps its own control socket in TMPDIR. That stays the system
   // temp folder (short path); only the command inside gets our per-run folder, below.
@@ -285,6 +296,8 @@ export function runSandboxed(command: string, opts: SandboxedOptions): Promise<S
       finished = true;
       clearTimeout(timer);
       if (grace) clearTimeout(grace);
+      // Nothing the command started in the background outlives it.
+      if (opts.sweep && child.pid) killTree(child.pid);
       fs.rmSync(tmpDir, { recursive: true, force: true });
       fs.rmSync(settingsPath, { force: true });
       const began = sawStart || output.includes(startMarker);

@@ -17,9 +17,17 @@ export const MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const ROLES = ['fryday', 'analyst', 'planner', 'coder', 'tester', 'api_tester', 'ui_tester', 'reflector', 'system'] as const satisfies readonly AgentRole[];
 
-export const ENGINES = ['claude', 'cursor'] as const;
+/**
+ * claude: Claude Code. cursor: the Cursor CLI, read-only roles only (no guard on each call).
+ * loop: FryDay's own agent loop on OpenAI, Gemini or xAI, which puts every call through the
+ * guard and the shell through the sandbox, so it may run every role (runner/loop/).
+ */
+export const ENGINES = ['claude', 'cursor', 'loop'] as const;
 /** Roles the Cursor CLI may run: read-only ones, because it has no guard on each tool call. */
 export const CURSOR_ROLES: readonly string[] = ['analyst', 'planner'];
+export const LOOP_PROVIDERS = ['openai', 'gemini', 'xai'] as const;
+/** A provider's model id: letters, digits and . _ : / - (gpt-…, gemini-…, grok-…). */
+export const API_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,100}$/;
 
 /** Sane ceilings, so a typo cannot allow an unbounded run or task. */
 export const MAX_RUN_TOKENS = 50_000_000;
@@ -34,6 +42,9 @@ const RoleSettings = z.object({
   engine: z.enum(ENGINES).default('claude'),
   /** The model when Cursor runs it (Cursor's own model names). */
   cursorModel: z.string().regex(/^[a-z0-9][a-z0-9.\-]{0,60}$/, 'is not a Cursor model name').default('auto'),
+  /** With the agent loop: whose model, and which one (the provider's own id). */
+  provider: z.enum(LOOP_PROVIDERS).default('openai'),
+  apiModel: z.string().default(''),
   model: z.enum(MODELS),
   effort: z.enum(EFFORTS),
   /** Most tokens one run of this agent may use (input + output + cache writes). */
@@ -89,12 +100,20 @@ const SettingsSchema = z.object({
   maxAgents: z.number().int().min(1).max(16),
   /** How the owner is nudged besides the Chat space: a macOS notification. The in-app toast is always on. */
   alerts: z.object({ mac: z.boolean() }).strict(),
+  /**
+   * Providers besides Anthropic that runs reading across projects may use: the Lead, the
+   * Reflector, the console, and choosing a project for a new task. Per project, Projects decides.
+   */
+  providersAcrossProjects: z.array(z.enum(LOOP_PROVIDERS)).max(3),
   /** Hosts a dependency install may reach from its sandbox. */
   installDomains: z.array(z.string().regex(/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a host name such as registry.npmjs.org')).max(20),
 }).strict().superRefine((s, ctx) => {
   for (const [role, rs] of Object.entries(s.roles)) {
     if (rs.engine === 'cursor' && !CURSOR_ROLES.includes(role)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['roles', role, 'engine'], message: 'the Cursor CLI is only for the Analyst and the Planner: it has no guard on each tool call' });
+    }
+    if (rs.engine === 'loop' && !API_MODEL.test(rs.apiModel)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['roles', role, 'apiModel'], message: 'name the model, for example the id the provider lists for your key' });
     }
   }
 });
@@ -108,17 +127,17 @@ const envInt = (key: string, fallback: number): number => {
 export function defaultSettings(): Settings {
   return {
     roles: {
-      fryday:  { engine: 'claude', cursorModel: 'auto', model: 'claude-haiku-5-5',  effort: 'low',    tokenLimit: 100_000,   timeoutMinutes: 5 },
-      analyst: { engine: 'claude', cursorModel: 'auto', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 400_000,   timeoutMinutes: 10 },
-      planner: { engine: 'claude', cursorModel: 'auto', model: 'claude-opus-5-5',   effort: 'high',   tokenLimit: 400_000,   timeoutMinutes: 15 },
-      coder:   { engine: 'claude', cursorModel: 'auto', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 1_500_000, timeoutMinutes: 45 },
-      tester:  { engine: 'claude', cursorModel: 'auto', model: 'claude-opus-5-5',   effort: 'medium', tokenLimit: 600_000,   timeoutMinutes: 20 },
+      fryday:  { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-haiku-5-5',  effort: 'low',    tokenLimit: 100_000,   timeoutMinutes: 5 },
+      analyst: { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 400_000,   timeoutMinutes: 10 },
+      planner: { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-opus-5-5',   effort: 'high',   tokenLimit: 400_000,   timeoutMinutes: 15 },
+      coder:   { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 1_500_000, timeoutMinutes: 45 },
+      tester:  { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-opus-5-5',   effort: 'medium', tokenLimit: 600_000,   timeoutMinutes: 20 },
       // Trying things out is many small steps, not deep thought: the mid model does it well.
-      api_tester: { engine: 'claude', cursorModel: 'auto', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 600_000, timeoutMinutes: 20 },
-      ui_tester:  { engine: 'claude', cursorModel: 'auto', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 800_000, timeoutMinutes: 20 },
+      api_tester: { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 600_000, timeoutMinutes: 20 },
+      ui_tester:  { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-sonnet-5-5', effort: 'medium', tokenLimit: 800_000, timeoutMinutes: 20 },
       // One structured answer from a text record: no tools, no exploring.
-      reflector: { engine: 'claude', cursorModel: 'auto', model: 'claude-sonnet-5-5', effort: 'low', tokenLimit: 150_000, timeoutMinutes: 5 },
-      system:  { engine: 'claude', cursorModel: 'auto', model: 'claude-haiku-5-5',  effort: 'low',    tokenLimit: 100_000,   timeoutMinutes: 5 },
+      reflector: { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-sonnet-5-5', effort: 'low', tokenLimit: 150_000, timeoutMinutes: 5 },
+      system:  { engine: 'claude', cursorModel: 'auto', provider: 'openai', apiModel: '', model: 'claude-haiku-5-5',  effort: 'low',    tokenLimit: 100_000,   timeoutMinutes: 5 },
     },
     coderEscalation: { fromRound: 3, model: 'claude-opus-5-5' },
     taskTokenLimit: 4_000_000,
@@ -128,6 +147,7 @@ export function defaultSettings(): Settings {
     recheckModel: 'claude-sonnet-5-5',
     autoBugs: { enabled: true, autoStart: true, dailyCap: 5 },
     maxAgents: envInt('FRYDAY_MAX_AGENTS', 2),
+    providersAcrossProjects: [],
     installDomains: ['registry.npmjs.org', 'registry.yarnpkg.com'],
     alerts: { mac: true },
   };
@@ -197,8 +217,11 @@ export function updateSettings(change: unknown): Settings {
 }
 
 export interface RunSettings {
-  engine: 'claude' | 'cursor';
+  engine: 'claude' | 'cursor' | 'loop';
   cursorModel: string;
+  provider: 'openai' | 'gemini' | 'xai';
+  /** The provider's model, for the agent loop. FRYDAY_MODEL and the Builder's escalation never change it. */
+  apiModel: string;
   model: string;
   effort: string;
   tokenLimit: number;
@@ -213,5 +236,8 @@ export function runSettingsFor(role: AgentRole, round = 0, settings: Settings = 
   const rs = settings.roles[role];
   const escalated = role === 'coder' && settings.coderEscalation && round >= settings.coderEscalation.fromRound;
   const model = process.env.FRYDAY_MODEL || (escalated ? settings.coderEscalation!.model : rs.model);
-  return { engine: rs.engine ?? 'claude', cursorModel: rs.cursorModel ?? 'auto', model, effort: rs.effort, tokenLimit: rs.tokenLimit, timeoutMs: rs.timeoutMinutes * 60_000 };
+  return {
+    engine: rs.engine ?? 'claude', cursorModel: rs.cursorModel ?? 'auto', provider: rs.provider ?? 'openai', apiModel: rs.apiModel ?? '',
+    model, effort: rs.effort, tokenLimit: rs.tokenLimit, timeoutMs: rs.timeoutMinutes * 60_000,
+  };
 }

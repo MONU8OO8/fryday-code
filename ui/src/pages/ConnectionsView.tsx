@@ -11,6 +11,7 @@ import { Badge, Button, Card, PageHeader, Section, type BadgeTone } from '../ui'
 import ChatSpaceCard from '../features/settings/ChatSpaceCard';
 import JenkinsCard from '../features/settings/JenkinsCard';
 import CursorCard from '../features/settings/CursorCard';
+import ProviderKeysCard from '../features/settings/ProviderKeysCard';
 import DataConnections, { type DataConnection } from '../features/settings/DataConnections';
 
 type CheckState = 'ok' | 'warn' | 'problem' | 'off';
@@ -123,6 +124,7 @@ export default function ConnectionsView() {
 
           <Section title="Where FryDay Code reaches you"><ChatSpaceCard /></Section>
           <Section title="Where staging is deployed"><JenkinsCard /></Section>
+          <Section title="Your own AI keys: GPT, Gemini, Grok"><ProviderKeysCard /></Section>
           <Section title="Other agent engines"><CursorCard /></Section>
 
           <Section title={`Data the app tester may read (${readable} of ${report.dataConnections.length} MCP servers)`}>
