@@ -10,13 +10,21 @@ import path from 'path';
 // plus the landing page (landing/index.html). It builds into dist-demo/: the landing page at /,
 // the app at /app/. VITE_BASE sets where the site is served from (default /; /fryday-code/ for
 // GitHub Pages). The normal build never includes the demo or its recording.
+//
+// VITE_REPO_URL is where the project lives on GitHub, for the links on the landing page and in
+// the demo banner. The repository's own name is never written into the source: the Pages workflow
+// passes it from the checkout it is building, so a fork's site links to that fork.
 export default defineConfig(({ mode }) => {
   const demo = mode === 'demo' || process.env['VITE_DEMO'] === '1';
   const base = demo ? `/${(process.env['VITE_BASE'] ?? '/').replace(/^\/+|\/+$/g, '')}/`.replace(/^\/\/$/, '/') : '/ui/';
+  const repoUrl = (process.env['VITE_REPO_URL'] ?? '').trim().replace(/\/+$/, '') || PLACEHOLDER_REPO_URL;
   return {
     base,
-    plugins: [react(), ...(demo ? [demoPages()] : [])],
-    define: { 'import.meta.env.VITE_DEMO': JSON.stringify(demo ? '1' : '') },
+    plugins: [react(), ...(demo ? [demoPages(repoUrl)] : [])],
+    define: {
+      'import.meta.env.VITE_DEMO': JSON.stringify(demo ? '1' : ''),
+      'import.meta.env.VITE_REPO_URL': JSON.stringify(repoUrl),
+    },
     resolve: {
       alias: [
         { find: /^@transport$/, replacement: path.resolve(__dirname, demo ? './src/demo/backend.ts' : './src/hooks/coreTransport.ts') },
@@ -38,12 +46,19 @@ export default defineConfig(({ mode }) => {
   };
 });
 
-/** The demo site's layout: the landing page becomes /index.html and the app /app/index.html. */
-function demoPages(): Plugin {
+/** What the landing page is written with, until a build says where the repository really is. */
+const PLACEHOLDER_REPO_URL = 'https://github.com/OWNER/fryday-code';
+
+/**
+ * The demo site's layout: the landing page becomes /index.html and the app /app/index.html,
+ * with every link to the placeholder repository pointed at the one being built.
+ */
+function demoPages(repoUrl: string): Plugin {
   const moves: Record<string, string> = { 'landing/index.html': 'index.html', 'index.html': 'app/index.html' };
   return {
     name: 'fryday-demo-pages',
     enforce: 'post',
+    transformIndexHtml: (html) => html.split(PLACEHOLDER_REPO_URL).join(repoUrl),
     generateBundle(_options, bundle) {
       const html = Object.entries(moves).map(([from, to]) => {
         const asset = bundle[from];

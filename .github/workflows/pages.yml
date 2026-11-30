@@ -41,6 +41,8 @@ jobs:
         env:
           # The site is served from https://<owner>.github.io/<repository>/ (read by ui/vite.config.ts).
           VITE_BASE: /${{ github.event.repository.name }}/
+          # Where its GitHub links point: the repository being built, so a fork links to the fork.
+          VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
 
       - name: No Jekyll processing
         run: touch ui/dist-demo/.nojekyll

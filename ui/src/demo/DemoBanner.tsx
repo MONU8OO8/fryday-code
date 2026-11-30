@@ -12,8 +12,8 @@ import { transport } from '@transport';
 import { useSse } from '../hooks/useSse';
 import { Badge, Button } from '../ui';
 
-/** The project's home on GitHub; the owner fills in OWNER when the repository is published. */
-export const GITHUB_URL = 'https://github.com/OWNER/fryday-code';
+/** The project's home on GitHub, from the build (see VITE_REPO_URL in vite.config.ts). */
+export const GITHUB_URL = import.meta.env.VITE_REPO_URL ?? 'https://github.com/OWNER/fryday-code';
 const NOTICE_MS = 4500;
 
 type Phase = 'idle' | 'playing' | 'paused' | 'done';
