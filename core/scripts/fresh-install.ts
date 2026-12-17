@@ -193,9 +193,9 @@ async function main(): Promise<void> {
   check("the developer's clone was left untouched", !fs.existsSync(path.join(clone, 'node_modules')) && sh(clone, 'status', '--porcelain') === '' && sh(clone, 'rev-parse', '--abbrev-ref', 'HEAD') === 'main');
 
   // 5 ─ Usage per agent run equals what the run reported
-  const runs = task.runs as Array<{ id: string; role: string; state: string; log_path: string; usage: { costUsd: number } }>;
+  const runs = task.runs as Array<{ id: string; role: string; state: string; usage: { costUsd: number } }>;
   const mismatches = runs.filter((r) => {
-    const reported = reportedCost(r.log_path);
+    const reported = reportedCost(path.join(home, 'runs', `${r.id}.jsonl`)); // the API never names a log
     return reported === null || Math.abs(reported - r.usage.costUsd) > 1e-9;
   });
   const total = runs.reduce((sum, r) => sum + r.usage.costUsd, 0);

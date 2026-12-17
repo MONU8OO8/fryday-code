@@ -1,96 +1,161 @@
 /**
- * Where each node of the service graph goes. Layers: apps that nobody calls on top, then what
- * they call, outside services last. Within a layer, nodes are ordered to cross as few lines as
- * a few sweeps can manage: down (by the average place of their callers), then up (by the
- * average place of what they call), keeping the order with the fewest crossings.
+ * Where each node of the service graph goes: columns read left to right, from the apps people
+ * open, through what they call, to outside services. Services often call each other in circles,
+ * so each pair is first given one direction (the way more routes go). Within a column, nodes are
+ * ordered so few lines cross. Projects linked to nothing wait in a row underneath.
  */
 
 export interface LayoutNode { id: string; kind: string; label: string }
-export interface LayoutLink { from: string; to: string }
+export interface LayoutLink { from: string; to: string; via?: unknown[] }
 
-export const NODE_W = 168;
-export const NODE_H = 44;
-const GAP_X = 36;
-const GAP_Y = 96;
-const PAD = 24;
-const SWEEPS = 6;
-/** A layer with more nodes than this is wrapped onto more rows: a row of thirty services cannot be read. */
-const MAX_PER_ROW = 7;
+export const NODE_W = 200;
+export const NODE_H = 58;
+const GAP_X = 92;
+const GAP_Y = 40;
+const PAD = 28;
+const SWEEPS = 8;
+const MAX_COLUMNS = 4;
+const PER_LOOSE_ROW = 5;
 
-function crossings(rows: LayoutNode[][], links: LayoutLink[]): number {
-  const at = new Map<string, { r: number; i: number }>();
-  rows.forEach((row, r) => row.forEach((n, i) => at.set(n.id, { r, i })));
+const weightOf = (l: LayoutLink) => Math.max(1, l.via?.length ?? 1);
+
+/** The links that decide the columns: strongest first, leaving out any that would close a circle. */
+function forward<L extends LayoutLink>(links: L[]): L[] {
+  const next = new Map<string, Set<string>>();
+  const reaches = (from: string, to: string, seen = new Set<string>()): boolean => {
+    if (from === to) return true;
+    if (seen.has(from)) return false;
+    seen.add(from);
+    for (const n of next.get(from) ?? []) if (reaches(n, to, seen)) return true;
+    return false;
+  };
+  return [...links].sort((a, b) => weightOf(b) - weightOf(a) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to)).filter((l) => {
+    if (reaches(l.to, l.from)) return false;
+    next.set(l.from, (next.get(l.from) ?? new Set()).add(l.to));
+    return true;
+  });
+}
+
+function crossings(cols: LayoutNode[][], links: LayoutLink[]): number {
+  const at = new Map<string, { c: number; i: number }>();
+  cols.forEach((col, c) => col.forEach((n, i) => at.set(n.id, { c, i })));
   let total = 0;
-  for (let r = 0; r < rows.length - 1; r++) {
-    const between = links.map((l) => [at.get(l.from), at.get(l.to)] as const)
-      .filter(([a, b]) => a && b && ((a.r === r && b.r === r + 1) || (a.r === r + 1 && b.r === r)))
-      .map(([a, b]) => (a!.r === r ? [a!.i, b!.i] : [b!.i, a!.i]));
-    for (let i = 0; i < between.length; i++) {
-      for (let j = i + 1; j < between.length; j++) {
-        const [a1, b1] = between[i]!;
-        const [a2, b2] = between[j]!;
-        if ((a1! - a2!) * (b1! - b2!) < 0) total++;
-      }
-    }
+  const ends = links.flatMap((l) => {
+    const a = at.get(l.from); const b = at.get(l.to);
+    return a && b && a.c !== b.c ? [a.c < b.c ? [a, b] as const : [b, a] as const] : [];
+  });
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    const [a, b] = ends[i]!; const [c, d] = ends[j]!;
+    if (a.c === c.c && b.c === d.c && (a.i - c.i) * (b.i - d.i) < 0) total++;
   }
   return total;
 }
 
-function sweep(rows: LayoutNode[][], links: LayoutLink[], down: boolean): LayoutNode[][] {
-  const next = rows.map((r) => [...r]);
-  const order = down ? next.map((_, i) => i).slice(1) : next.map((_, i) => i).slice(0, -1).reverse();
-  for (const r of order) {
-    const ref = new Map((next[down ? r - 1 : r + 1] ?? []).map((n, i) => [n.id, i]));
+function sweep<N extends LayoutNode>(cols: N[][], links: LayoutLink[], right: boolean): N[][] {
+  const next = cols.map((c) => [...c]);
+  const place = () => new Map(next.flatMap((c) => c.map((n, i) => [n.id, c.length > 1 ? i / (c.length - 1) : 0.5] as const)));
+  for (const c of right ? next.keys() : [...next.keys()].reverse()) {
+    const at = place();
     const centre = (id: string) => {
-      const ends = links.flatMap((l) => (l.to === id && ref.has(l.from) ? [ref.get(l.from)!] : l.from === id && ref.has(l.to) ? [ref.get(l.to)!] : []));
-      return ends.length ? ends.reduce((a, b) => a + b, 0) / ends.length : null;
+      let sum = 0; let n = 0;
+      for (const l of links) { const o = l.from === id ? l.to : l.to === id ? l.from : null; const p = o ? at.get(o) : undefined; if (p !== undefined) { sum += p * weightOf(l); n += weightOf(l); } }
+      return n ? sum / n : at.get(id)!;
     };
-    const current = new Map(next[r]!.map((n, i) => [n.id, i]));
-    next[r]!.sort((a, b) => (centre(a.id) ?? current.get(a.id)!) - (centre(b.id) ?? current.get(b.id)!) || a.label.localeCompare(b.label));
+    const key = new Map(next[c]!.map((n) => [n.id, centre(n.id)]));
+    next[c]!.sort((a, b) => key.get(a.id)! - key.get(b.id)! || a.label.localeCompare(b.label));
   }
   return next;
 }
 
 export function layout<N extends LayoutNode, L extends LayoutLink>(nodes: N[], links: L[]) {
   const ids = new Set(nodes.map((n) => n.id));
-  const live = links.filter((l) => ids.has(l.from) && ids.has(l.to));
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const layer = new Map<string, number>(nodes.map((n) => [n.id, 0]));
-  // Longest path from a caller, bounded so a cycle cannot loop forever.
-  for (let i = 0; i < nodes.length; i++) {
-    let moved = false;
-    for (const l of live) {
-      if (byId.get(l.from)!.kind !== 'project') continue;
-      const want = layer.get(l.from)! + 1;
-      if (want > layer.get(l.to)! && want < nodes.length) { layer.set(l.to, want); moved = true; }
-    }
-    if (!moved) break;
+  const live = links.filter((l) => ids.has(l.from) && ids.has(l.to) && l.from !== l.to);
+  const linked = new Set(live.flatMap((l) => [l.from, l.to]));
+  const projects = live.filter((l) => nodes.find((n) => n.id === l.to)!.kind === 'project');
+  const steps = forward(projects);
+  const column = new Map<string, number>(nodes.map((n) => [n.id, 0]));
+  for (let moved = true, i = 0; moved && i <= nodes.length; i++) {
+    moved = false;
+    for (const l of steps) { const want = column.get(l.from)! + 1; if (want > column.get(l.to)!) { column.set(l.to, want); moved = true; } }
   }
-  const projectDepth = Math.max(0, ...nodes.filter((n) => n.kind === 'project').map((n) => layer.get(n.id)!));
-  for (const n of nodes) if (n.kind === 'external_service') layer.set(n.id, projectDepth + 1);
-  const rows: N[][] = [];
-  for (const n of nodes) (rows[layer.get(n.id)!] ??= []).push(n);
-  let best = rows.filter(Boolean).map((r) => r.sort((a, b) => a.label.localeCompare(b.label)));
-  let bestCount = crossings(best, live);
+  // A long chain is squeezed: more columns than this and the map no longer fits a screen.
+  const deepest = Math.max(0, ...column.values());
+  const squeeze = (c: number) => (deepest < MAX_COLUMNS ? c : Math.round((c / deepest) * (MAX_COLUMNS - 1)));
+  const cols: N[][] = [];
+  const outside = Math.min(deepest, MAX_COLUMNS - 1) + 1;
+  for (const n of nodes) if (linked.has(n.id)) (cols[n.kind === 'project' ? squeeze(column.get(n.id)!) : outside] ??= []).push(n);
+  let best = cols.filter(Boolean).map((c) => c.sort((a, b) => a.label.localeCompare(b.label)));
+  let fewest = crossings(best, live);
   let cur = best;
-  for (let i = 0; i < SWEEPS && bestCount > 0; i++) {
-    cur = sweep(cur, live, i % 2 === 0) as N[][];
+  for (let i = 0; i < SWEEPS && fewest > 0; i++) {
+    cur = sweep(cur, live, i % 2 === 0);
     const c = crossings(cur, live);
-    if (c < bestCount) { best = cur; bestCount = c; }
+    if (c < fewest) { best = cur; fewest = c; }
   }
-  best = best.flatMap((row) => {
-    if (row.length <= MAX_PER_ROW) return [row];
-    const parts = Math.ceil(row.length / MAX_PER_ROW);
-    const size = Math.ceil(row.length / parts);
-    return Array.from({ length: parts }, (_, i) => row.slice(i * size, (i + 1) * size));
-  });
-  const widest = Math.max(1, ...best.map((r) => r.length));
-  const width = Math.max(640, PAD * 2 + widest * NODE_W + (widest - 1) * GAP_X);
+  const tallest = Math.max(1, ...best.map((c) => c.length));
+  const height = tallest * NODE_H + (tallest - 1) * GAP_Y;
   const pos = new Map<string, { x: number; y: number }>();
-  best.forEach((row, r) => {
-    const rowWidth = row.length * NODE_W + (row.length - 1) * GAP_X;
-    const left = (width - rowWidth) / 2;
-    row.forEach((n, i) => pos.set(n.id, { x: left + i * (NODE_W + GAP_X), y: PAD + r * (NODE_H + GAP_Y) }));
+  best.forEach((col, c) => {
+    // A short column is spread over the height, so lines spread too.
+    const gap = col.length > 1 ? Math.min((height - col.length * NODE_H) / (col.length - 1), NODE_H * 1.6) : 0;
+    const top = PAD + (height - (col.length * NODE_H + (col.length - 1) * gap)) / 2;
+    col.forEach((n, i) => pos.set(n.id, { x: PAD + c * (NODE_W + GAP_X), y: top + i * (NODE_H + gap) }));
   });
-  return { pos, width, height: PAD * 2 + best.length * NODE_H + Math.max(0, best.length - 1) * GAP_Y, links: live, crossings: bestCount };
+  const loose = nodes.filter((n) => !linked.has(n.id)).sort((a, b) => a.label.localeCompare(b.label));
+  const looseTop = PAD + (best.length ? height + 54 : 0);
+  loose.forEach((n, i) => pos.set(n.id, { x: PAD + (i % PER_LOOSE_ROW) * (NODE_W + 24), y: looseTop + Math.floor(i / PER_LOOSE_ROW) * (NODE_H + GAP_Y) }));
+  const looseRows = Math.ceil(loose.length / PER_LOOSE_ROW);
+  const wide = best.length * NODE_W + Math.max(0, best.length - 1) * GAP_X;
+  const looseWide = Math.min(loose.length, PER_LOOSE_ROW) * (NODE_W + 24);
+  return {
+    pos, links: live, crossings: fewest,
+    looseTop: loose.length ? looseTop : null,
+    width: Math.max(640, PAD * 2 + Math.max(wide, looseWide)),
+    height: PAD * 2 + (best.length ? height : 0) + (looseRows ? (best.length ? 54 : 0) + looseRows * (NODE_H + GAP_Y) : 0),
+  };
+}
+
+/** The line of a link: side to side between columns, around the outside within one. */
+export function linkPath(a: { x: number; y: number }, b: { x: number; y: number }): string {
+  const ay = a.y + NODE_H / 2;
+  const by = b.y + NODE_H / 2;
+  if (Math.abs(a.x - b.x) < 1) {
+    const x = a.x + NODE_W;
+    const out = 34 + Math.min(40, Math.abs(ay - by) / 8);
+    return `M${x},${ay} C${x + out},${ay} ${x + out},${by} ${x + 2},${by}`;
+  }
+  const right = b.x > a.x;
+  const x1 = right ? a.x + NODE_W : a.x;
+  const x2 = right ? b.x - 2 : b.x + NODE_W + 2;
+  const bend = Math.max(50, Math.abs(x2 - x1) / 2) * (right ? 1 : -1);
+  return `M${x1},${ay} C${x1 + bend},${ay} ${x2 - bend},${by} ${x2},${by}`;
+}
+
+export interface Box<T> { item: T; x: number; y: number; w: number; h: number }
+
+/** A squarified treemap: boxes as large as their value, kept close to square so their names fit. */
+export function treemap<T>(items: T[], valueOf: (t: T) => number, w: number, h: number): Array<Box<T>> {
+  const total = items.reduce((n, t) => n + valueOf(t), 0);
+  if (total <= 0 || w <= 0 || h <= 0) return [];
+  const rest = items.map((item) => ({ item, area: (valueOf(item) / total) * w * h })).sort((a, b) => b.area - a.area);
+  const out: Array<Box<T>> = [];
+  let [x, y, rw, rh] = [0, 0, w, h];
+  const worst = (row: typeof rest, side: number) => {
+    const sum = row.reduce((n, r) => n + r.area, 0);
+    return Math.max(...row.map((r) => Math.max((side * side * r.area) / (sum * sum), (sum * sum) / (side * side * r.area))));
+  };
+  while (rest.length) {
+    const side = Math.min(rw, rh);
+    const row = [rest.shift()!];
+    while (rest.length && worst([...row, rest[0]!], side) <= worst(row, side)) row.push(rest.shift()!);
+    const thick = row.reduce((n, r) => n + r.area, 0) / side;
+    let along = 0;
+    for (const r of row) {
+      const len = r.area / thick;
+      out.push(rw >= rh ? { item: r.item, x, y: y + along, w: thick, h: len } : { item: r.item, x: x + along, y, w: len, h: thick });
+      along += len;
+    }
+    if (rw >= rh) { x += thick; rw -= thick; } else { y += thick; rh -= thick; }
+  }
+  return out;
 }

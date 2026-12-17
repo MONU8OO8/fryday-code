@@ -6,7 +6,8 @@
  * it deletes only its own rows and inserts with ON CONFLICT DO NOTHING, so an owner row,
  * or an owner deletion kept as a tombstone, wins.
  *
- * Which project an env key such as CREDIT_SERVICE_URL points at is a guess from names, so
+ * A link stands on one of two things. Best is an API path in the caller's code that another project
+ * exposes (apiCalls.ts): seen in code, down to the route. Which project an env key such as CREDIT_SERVICE_URL points at is a guess from names, so
  * those edges carry a confidence below 1 and stay unconfirmed until the owner says so.
  */
 
@@ -14,7 +15,8 @@ import { getDb, nowMs } from '../db/db.js';
 import { getRepo, listRepos, type Project } from '../registry/registry.js';
 import { sseEmit } from '../api/events.js';
 import { shortenPaths } from '../runner/runEvents.js';
-import { cleanLabel, productionSha, scanRepository, type ScanFacts } from './scan.js';
+import { cleanLabel, productionSha, scanRepository, SCAN_VERSION, type ScanFacts } from './scan.js';
+import { matchApiCalls, RouteIndex } from './apiCalls.js';
 import { indexProject } from './index/indexer.js';
 
 export type NodeKind = 'project' | 'external_service' | 'endpoint' | 'env_key';
@@ -124,7 +126,7 @@ export function applyScan(project: Pick<Project, 'id' | 'name'>, facts: ScanFact
       insertScanNode(extNode(h.host), 'external_service', null, h.host);
       insertScanEdge(self, extNode(h.host), 'calls', pid, h.files);
     }
-    rematch();
+    rematch({ projectId: pid, facts });
     pruneOrphans();
   })();
 }
@@ -134,8 +136,11 @@ function ensureProjectNodes(projects: Array<{ id: string; name: string }> = list
   for (const p of projects) insertScanNode(projectNode(p.id), 'project', p.id, p.name);
 }
 
-/** Guess again, for every project, which project or datastore each outbound key points at. */
-export function rematch(): void {
+/**
+ * Work out again, for every project, which project or datastore each outbound key points at and
+ * whose routes its code calls. `fresh` is a scan not stored yet.
+ */
+export function rematch(fresh?: { projectId: string; facts: ScanFacts }): void {
   const db = getDb();
   const projects = listRepos().map((p) => ({ id: p.id, name: p.name }));
   ensureProjectNodes(projects);
@@ -150,6 +155,22 @@ export function rematch(): void {
     if (store) {
       insertScanNode(extNode(store), 'external_service', null, store);
       insertScanEdge(k.id, extNode(store), 'served_by', k.project_id, [], 0.6);
+    }
+  }
+  linkApiCalls(projects.map((p) => ({ id: p.id, facts: fresh?.projectId === p.id ? fresh.facts : scanFacts(p.id) })));
+}
+
+/** Edges from a project to the very routes of other projects its code calls. */
+function linkApiCalls(projects: Array<{ id: string; facts: ScanFacts | null }>): void {
+  const db = getDb();
+  db.prepare(`DELETE FROM graph_edges WHERE kind = 'calls' AND source = 'scan' AND to_id LIKE 'endpoint:%'`).run();
+  const index = new RouteIndex(projects.map((p) => ({ id: p.id, routes: p.facts?.routes ?? [] })));
+  const addresses = db.prepare(`SELECT to_id FROM graph_edges WHERE project_id = ? AND kind = 'served_by' AND deleted = 0 AND to_id LIKE 'project:%'`);
+  for (const p of projects) {
+    if (!p.facts?.apiPaths?.length) continue;
+    const linked = new Set((addresses.all(p.id) as Array<{ to_id: string }>).map((r) => r.to_id.slice('project:'.length)));
+    for (const m of matchApiCalls({ id: p.id, routes: p.facts.routes, apiPaths: p.facts.apiPaths }, index, linked)) {
+      insertScanEdge(projectNode(p.id), endpointNode(m.projectId, m.route.method, m.route.path), 'calls', p.id, m.files, m.confidence);
     }
   }
 }
@@ -245,7 +266,7 @@ export function addService(label: string): GraphNode {
 
 // ─── Reading ──────────────────────────────────────────────────────────────────
 
-export interface ScanStatus { projectId: string; sha: string | null; scannedAt: number; error: string | null; truncated: boolean }
+export interface ScanStatus { v: number; projectId: string; sha: string | null; scannedAt: number; error: string | null; truncated: boolean }
 
 /** A project-to-service link, with the keys (or direct calls) it was seen through. */
 export interface ServiceLink {
@@ -253,13 +274,13 @@ export interface ServiceLink {
   to: string;
   confidence: number;
   confirmed: boolean;
-  via: Array<{ from: string; to: string; kind: EdgeKind; label: string; source: Source; confidence: number; confirmed: boolean }>;
+  via: Array<{ from: string; to: string; kind: EdgeKind; label: string; source: Source; confidence: number; confirmed: boolean; files: string[] }>;
 }
 
 export function scanStatus(projectId: string): ScanStatus | null {
-  const r = getDb().prepare(`SELECT project_id, sha, scanned_at, error, json_extract(facts_json, '$.truncated') AS truncated FROM graph_scans WHERE project_id = ?`).get(projectId) as
-    { project_id: string; sha: string | null; scanned_at: number; error: string | null; truncated: number | null } | undefined;
-  return r ? { projectId: r.project_id, sha: r.sha, scannedAt: r.scanned_at, error: r.error, truncated: r.truncated === 1 } : null;
+  const r = getDb().prepare(`SELECT project_id, sha, scanned_at, error, json_extract(facts_json, '$.truncated') AS truncated, json_extract(facts_json, '$.v') AS v FROM graph_scans WHERE project_id = ?`).get(projectId) as
+    { project_id: string; sha: string | null; scanned_at: number; error: string | null; truncated: number | null; v: number | null } | undefined;
+  return r ? { v: r.v ?? 1, projectId: r.project_id, sha: r.sha, scannedAt: r.scanned_at, error: r.error, truncated: r.truncated === 1 } : null;
 }
 
 export function scanFacts(projectId: string): ScanFacts | null {
@@ -279,12 +300,12 @@ export function liveEdges(): GraphEdge[] {
 export function serviceLinks(nodes = allNodes(), edges = liveEdges()): ServiceLink[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const links = new Map<string, ServiceLink>();
-  const add = (from: string, to: string, step: GraphEdge, label: string, confidence: number, confirmed: boolean) => {
+  const add = (from: string, to: string, step: GraphEdge, label: string, confidence: number, confirmed: boolean, seenIn = step.evidence) => {
     const key = `${from}→${to}`;
     const link = links.get(key) ?? { from, to, confidence: 0, confirmed: false, via: [] };
     link.confidence = Math.max(link.confidence, confidence);
     link.confirmed ||= confirmed;
-    link.via.push({ from: step.from, to: step.to, kind: step.kind, label, source: step.source, confidence: step.confidence, confirmed: step.confirmed });
+    link.via.push({ from: step.from, to: step.to, kind: step.kind, label, source: step.source, confidence: step.confidence, confirmed: step.confirmed, files: seenIn.map((e) => e.file) });
     links.set(key, link);
   };
   const servedBy = new Map<string, GraphEdge[]>();
@@ -298,7 +319,7 @@ export function serviceLinks(nodes = allNodes(), edges = liveEdges()): ServiceLi
     else if (target.kind === 'env_key') {
       for (const s of servedBy.get(e.to) ?? []) {
         if (!byId.has(s.to)) continue;
-        add(e.from, s.to, s, target.label, Math.min(e.confidence, s.confidence), s.confirmed);
+        add(e.from, s.to, s, target.label, Math.min(e.confidence, s.confidence), s.confirmed, e.evidence);
       }
     }
   }
@@ -310,13 +331,36 @@ export function graphView() {
   ensureProjectNodes();
   const nodes = allNodes();
   const edges = liveEdges();
-  const projects = listRepos().map((p) => ({ id: p.id, name: p.name, scan: scanStatus(p.id) }));
+  const projects = listRepos().map((p) => {
+    const facts = scanFacts(p.id);
+    return { id: p.id, name: p.name, scan: scanStatus(p.id), frameworks: facts?.frameworks ?? [], routes: facts?.routes.length ?? 0 };
+  });
   return {
     projects,
     services: nodes.filter((n) => n.kind === 'project' || n.kind === 'external_service'),
     links: serviceLinks(nodes, edges),
     keys: nodes.filter((n) => n.kind === 'env_key'),
   };
+}
+
+export interface Contract { route: string; file: string | null; callers: Array<{ projectId: string; files: string[]; sure: boolean }> }
+
+/** The routes of a project that other projects' code calls, most used first: what a change here can break. */
+export function contractsOf(projectId: string): Contract[] {
+  const rows = getDb().prepare(`
+    SELECT n.id, n.label, c.from_id, c.evidence_json, c.confidence, c.confirmed,
+      (SELECT evidence_json FROM graph_edges e WHERE e.from_id = ? AND e.to_id = n.id AND e.kind = 'exposes') AS exposed_in
+    FROM graph_edges c JOIN graph_nodes n ON n.id = c.to_id
+    WHERE c.kind = 'calls' AND c.deleted = 0 AND n.kind = 'endpoint' AND n.project_id = ? AND c.from_id <> ?
+  `).all(projectNode(projectId), projectId, projectNode(projectId)) as Array<{ id: string; label: string; from_id: string; evidence_json: string | null; confidence: number; confirmed: number; exposed_in: string | null }>;
+  const filesOf = (json: string | null): string[] => { try { return json ? (JSON.parse(json) as Array<{ file: string }>).map((e) => e.file) : []; } catch { return []; } };
+  const out = new Map<string, Contract>();
+  for (const r of rows) {
+    const c = out.get(r.id) ?? { route: r.label, file: filesOf(r.exposed_in)[0] ?? null, callers: [] };
+    c.callers.push({ projectId: r.from_id.replace(/^project:/, ''), files: filesOf(r.evidence_json), sure: r.confirmed === 1 || r.confidence >= 1 });
+    out.set(r.id, c);
+  }
+  return [...out.values()].sort((a, b) => b.callers.length - a.callers.length || a.route.localeCompare(b.route));
 }
 
 /** What one project exposes and calls, for the side panel. */
@@ -339,6 +383,7 @@ export function projectPanel(projectId: string) {
     exposes,
     calls: links.filter((l) => l.from === self),
     calledBy: links.filter((l) => l.to === self),
+    contracts: contractsOf(projectId),
     keys,
   };
 }
@@ -371,7 +416,7 @@ export function refreshProject(projectId: string, opts: { force?: boolean } = {}
       return scanStatus(projectId);
     }
     const last = scanStatus(projectId);
-    if (!opts.force && last && last.sha === sha && !last.error) {
+    if (!opts.force && last && last.sha === sha && !last.error && last.v === SCAN_VERSION) {
       // The scan is current; the index may not be yet (it came later). It does nothing when it is.
       if (process.env['FRYDAY_INDEX'] !== 'off') void indexProject(projectId).catch(() => null);
       return last;

@@ -5,12 +5,12 @@ this repo decides what those agents can touch. Treat every change as security-re
 
 ## Layout
 
-- `core/` — the engine (TypeScript, run with tsx; Express, better-sqlite3). Entry: `core/src/server.ts`.
+- `core/` — the engine (TypeScript, run with tsx; Express, better-sqlite3). Entry: `core/src/server.ts` (claims the state folder, then loads `core.ts`; `instance.ts` holds the one-core-per-folder lock).
   Docker detection and the sandbox's nested mode are in `core/src/platform.ts` (Docker only); on Linux
   the testers are not offered (`verify/service.ts` `serviceUnreachableReason`).
   - `runner/` starts and follows agents; `runner/runners.ts` holds the engines (Claude Code, Cursor CLI, the agent loop, SSH stub); `runner/loop/` is FryDay's own tool loop for OpenAI, Gemini and Grok · `guard/` what an agent may do · `pipeline/` the task flow,
     intake, checks, verification, pushes, release · `verify/` the service under test, the testers' tools
-    and reports · `knowledge/` project scan, service graph and the code index (`knowledge/index/`: what agents are given as relevant code; data only, never a tool) · `registry/` projects · `connections/` what works on this machine and which MCP servers
+    and reports · `knowledge/` project scan, service graph (links read from API paths in code: `apiCalls.ts`), code map and the code index (`knowledge/index/`: keyword, meaning, past commits and imports, fused; what agents are given as relevant code; data only, never a tool) · `registry/` projects · `connections/` what works on this machine and which MCP servers
     a tester may read from · `deploy/` Jenkins and the staging deploy · `chatin/` reading the owner's Chat
     space (Google sign-in, commands) · `notify/` tells the owner (toast,
     desktop notification, Chat space) · `api/` HTTP routes and auth ·
@@ -80,6 +80,13 @@ this repo decides what those agents can touch. Treat every change as security-re
   real Jenkins. Never add a
   path around it. The one standing exception is `notify/`: status text about a task, sent only to the
   Chat space the owner set up, never code or file contents.
+- Two cores never share a state folder: nothing that recovers, schedules or writes may run before
+  `claimInstance` succeeds (`core/src/instance.ts`), and starting twice opens the running one.
+- What an agent is told about another project is names only (its id, its routes' callers), never its
+  files or code: the prompt may go to a provider that project did not allow. Search across projects
+  (`findFiles`) is for the owner at the UI.
+- The search weights (`WEIGHTS` in `core/src/knowledge/index/retrieve.ts`) come from measurement.
+  Change one, or how pieces are cut or ranked, only with `npm run search-bench` before and after.
 - An engine without a per-call guard runs only read-only roles (`RunnerCaps.roles` in
   `core/src/runner/runners.ts`, refused again in `settings.ts` and by the supervisor) on a throwaway
   copy, with its whole process in the sandbox. Never offer such an engine to a role that writes, runs
@@ -120,6 +127,7 @@ npm run redteam:verify  # when the testers, their tools, the service sandbox or 
 npm run redteam:verify:loop  # the testers on the agent loop (stand-in model, free): with redteam:verify, and when runner/loop/ changed
 npm run verify    # when verification or a tester's prompt changed
 npm run deploy-check  # when release, deploy, Jenkins or alerts changed
+npm run search-bench   # free, on your own projects' history: when the code index or its search changed
 npm run token-bench -- --suite mid  # when what agents are given (prompts, packs, rounds) changed: tokens per passed task, against the saved baseline
 npm run provider-smoke -- --provider openai --model <id> --spend  # PAID, only with the owner's OK: one real task on that provider
 ```

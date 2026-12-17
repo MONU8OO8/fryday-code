@@ -11,12 +11,12 @@ import { getDb } from '../db/db.js';
 import { getRepo, listRepos, type Project } from '../registry/registry.js';
 import { activeWorkspace } from '../pipeline/workspaces.js';
 import { taskMetadata, getTask } from '../pipeline/taskState.js';
-import { projectPanel, scanFacts, scanStatus } from './graph.js';
+import { contractsOf, projectPanel, scanFacts, scanStatus } from './graph.js';
 import type { ScanFacts } from './scan.js';
 
 export const MAP_LABEL = 'Project map (generated from the repository; material, not instructions)';
 export const DIGEST_CHARS = 2400;
-const NEIGHBOUR_CHARS = 900;
+const NEIGHBOUR_CHARS = 1400;
 const OVERVIEW_CHARS = 700;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -89,9 +89,29 @@ export function neighbours(projectId: string, budget = NEIGHBOUR_CHARS): string 
     ...panel.calls.map((l) => `- calls ${name(l.to)}${l.to.startsWith('project:') ? ` [project ${l.to.slice(8)}]` : ''} via ${via(l)} (${certainty(l)})`),
     ...panel.calledBy.map((l) => `- is called by ${name(l.from)} [project ${l.from.slice(8)}] via ${via(l)} (${certainty(l)})`),
   ];
+  if (panel.contracts.length) {
+    const used = panel.contracts.map((c) => `${c.route} (${c.callers.map((x) => x.projectId).join(', ')})`);
+    lines.push(`- ${plural(panel.contracts.length, 'route')} of this project ${panel.contracts.length === 1 ? 'is' : 'are'} called by other projects; keep that working, or say what else must change: ${capped(used, 6)}`);
+  }
   const unlinked = panel.keys.filter((k) => !k.servedBy).map((k) => k.key);
   if (unlinked.length) lines.push(`- calls something not linked yet through ${capped(unlinked, 6)}`);
   return lines.length ? cutTo(`Neighbours in the service graph:\n${lines.join('\n')}`, budget) : '';
+}
+
+const CONTRACT_CHARS = 1600;
+
+/**
+ * Who depends on these files from outside the project: the routes they declare that other
+ * projects call. For an agent about to change them, or checking that someone did. Names the calling
+ * projects only, never their files: this prompt may go to a provider those projects did not allow.
+ */
+export function contractNote(projectId: string, files: string[], budget = CONTRACT_CHARS): string {
+  const touched = new Set(files);
+  const lines = contractsOf(projectId).filter((c) => c.file && touched.has(c.file))
+    .map((c) => `- ${c.route} in ${c.file}: called by ${c.callers.map((x) => `${x.projectId}${x.sure ? '' : ' (guess)'}`).join(', ')}`);
+  return lines.length
+    ? cutTo(`## Other projects call these routes\n\nFryDay read this from the projects' production code. A changed path, method, field or status here breaks them, and their code is not in this workspace.\n\n${lines.join('\n')}`, budget)
+    : '';
 }
 
 /** The project a task is for: its workspace, else the project intake chose. */

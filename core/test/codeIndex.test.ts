@@ -22,9 +22,11 @@ process.env.FRYDAY_INDEX = 'off'; // indexed by hand below, not by the scan
 import { initDb, getDb } from '../src/db/db';
 import { saveProject } from '../src/registry/registry';
 import { chunkFile, importsOf, indexable, tokensOf } from '../src/knowledge/index/chunk';
-import { indexProject, indexState, indexTaskFiles, embedPending, blobId } from '../src/knowledge/index/indexer';
+import { indexProject, indexState, indexTaskFiles, embedPending, blobId, forgetIndex } from '../src/knowledge/index/indexer';
 import { indexDb, closeIndex, hasVectors } from '../src/knowledge/index/store';
-import { search, relevantCode, mmr, queryTerms, renderPieces, type Piece } from '../src/knowledge/index/retrieve';
+import { search, relevantCode, mmr, queryTerms, renderPieces, nearbyFiles, findFiles, type Piece } from '../src/knowledge/index/retrieve';
+import { partsOf, wordsOf } from '../src/knowledge/index/words';
+import { areasOf, codeMap } from '../src/knowledge/codeMap';
 import { setEmbedderForTests } from '../src/knowledge/index/embed';
 import { budgetedDiff, parseDiff } from '../src/pipeline/diffBudget';
 import { rememberTask, similarTasks } from '../src/knowledge/index/memory';
@@ -166,6 +168,22 @@ test('a new commit reads only what changed; the same commit again reads nothing'
 
 // ─── Searching ────────────────────────────────────────────────────────────────
 
+test('projects indexed at the same time keep all their content, and an index with holes heals itself', async () => {
+  const ids = ['race-a', 'race-b', 'race-c', 'race-d'];
+  ids.forEach((id, n) => {
+    const files = Object.fromEntries(Array.from({ length: 5 + n * 200 }, (_, i) => [`src/f${i}.ts`, `export const ${id.replace('-', '_')}_${i} = () => {\n  return ${i};\n};\n`]));
+    saveProject({ id, name: id, localPath: scratchRepo(id, files), prodBranch: 'main', verified: true });
+  });
+  const holes = () => (indexDb().prepare('SELECT COUNT(*) AS n FROM files f WHERE NOT EXISTS (SELECT 1 FROM blobs b WHERE b.blob_sha = f.blob_sha)').get() as { n: number }).n;
+  await Promise.all(ids.map((id) => indexProject(id)));
+  assert.equal(holes(), 0);
+  indexDb().exec(`DELETE FROM blobs WHERE blob_sha IN (SELECT blob_sha FROM files WHERE project_id = 'race-a' LIMIT 2)`);
+  assert.equal(holes(), 2);
+  await indexProject('race-a');
+  assert.equal(holes(), 0, 'the same commit is read again where content is missing');
+  for (const id of ids) indexDb().prepare('DELETE FROM files WHERE project_id = ?').run(id);
+});
+
 test('keyword search finds the code a task is about and keeps to its budget', async () => {
   assert.deepEqual(queryTerms('Fix applyDiscount in the cartTotal').slice(0, 2).sort(), ['applydiscount', 'carttotal']);
   assert.ok(queryTerms('applyDiscount').includes('discount'), 'identifiers are split as well as kept');
@@ -176,10 +194,78 @@ test('keyword search finds the code a task is about and keeps to its budget', as
   assert.ok(!found.pieces.some((p) => p.path.includes('headers')), 'unrelated code is not packed');
   const tight = await search({ projectId: 'shop', query: 'applyDiscount cartTotal Basket discount percent', budget: 60 });
   assert.ok(tight.tokens <= 60, `${tight.tokens}`);
-  const pack = await relevantCode({ projectId: 'shop', query: 'applyDiscount', budget: 2000 });
-  assert.match(pack, /^## Relevant code\n\nFryDay searched this project by keyword for/);
+  const { text: pack, files } = await relevantCode({ projectId: 'shop', query: 'applyDiscount', budget: 2000 });
+  assert.ok(files.includes('src/discount.ts'));
+  assert.match(pack, /^## Relevant code\n\nFryDay searched this project by keyword(, through imports)? for/);
   assert.match(pack, /### src\/discount\.ts \(lines 1–4\) · applyDiscount\n```ts\n/);
-  assert.equal(await relevantCode({ projectId: 'shop', query: 'zzzz qqqq', budget: 2000 }), '', 'nothing found, nothing said');
+  assert.equal((await relevantCode({ projectId: 'shop', query: 'zzzz qqqq', budget: 2000 })).text, '', 'nothing found, nothing said');
+});
+
+test('names match the way people say them: apply discount finds applyDiscount, and plurals are one word', async () => {
+  assert.deepEqual(partsOf('parseHTTPHeaders'), ['parse', 'HTTP', 'Headers']);
+  assert.deepEqual(partsOf('max_retry_count'), ['max', 'retry', 'count']);
+  assert.equal(wordsOf('cartTotal(items)'), 'cartTotal cart Total items');
+  const found = await search({ projectId: 'shop', query: 'parsing a header', budget: 2000, weights: { history: 0, graph: 0 } });
+  assert.equal(found.pieces[0]?.path, 'src/http/headers.ts');
+});
+
+test('past commits point at files that share no word with the task; a commit later than asked is not seen', async () => {
+  const dir = scratchRepo('past', { 'src/a.ts': 'export const a = () => {\n  return 1;\n};\n', 'src/zeta.ts': 'export const z = () => {\n  return 2;\n};\n' });
+  fs.appendFileSync(path.join(dir, 'src/zeta.ts'), '// one\n');
+  git(dir, 'commit', '-q', '-am', 'fix: coupon expiry is shown in the wrong timezone');
+  write(dir, Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`gen/f${i}.ts`, `export const g${i} = ${i};\n`])));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'coupon expiry timezone: format everything');
+  saveProject({ id: 'past', name: 'Past', localPath: dir, prodBranch: 'main', verified: true });
+  await indexProject('past');
+  const found = await search({ projectId: 'past', query: 'coupon expires in the wrong timezone', budget: 2000 });
+  assert.equal(found.pieces[0]?.path, 'src/zeta.ts');
+  assert.deepEqual(found.pieces[0]?.found[0], 'history');
+  assert.deepEqual(found.past.map((c) => c.files), [['src/zeta.ts']], 'a commit that touches everything says nothing');
+  assert.match((await relevantCode({ projectId: 'past', query: 'coupon expires in the wrong timezone', budget: 2000 })).text, /Past commits with a like message[^]*"fix: coupon expiry is shown in the wrong timezone" changed src\/zeta\.ts/);
+  assert.equal((await search({ projectId: 'past', query: 'coupon timezone', budget: 2000, historyBefore: 1000 })).past.length, 0);
+  const map = codeMap('past');
+  assert.equal(map.files, 42);
+  assert.ok(map.areas.find((a) => a.id === 'src')!.heat > 0);
+  forgetIndex('past');
+  assert.equal((await search({ projectId: 'past', query: 'coupon', budget: 2000 })).pieces.length, 0);
+  assert.equal((indexDb().prepare(`SELECT COUNT(*) AS n FROM commits WHERE project_id = 'past'`).get() as { n: number }).n, 0);
+});
+
+test('files near the found ones rank by how much the found ones lead to them; a hub everything imports does not win', () => {
+  const edges: Array<[string, string]> = [['page', 'cart'], ['cart', 'price'], ['page', 'log'], ['cart', 'log'], ...Array.from({ length: 30 }, (_, i) => [`x${i}`, 'log'] as [string, string])];
+  const near = nearbyFiles(edges, new Map([['cart', 1]]));
+  assert.equal(near[0], 'cart');
+  assert.ok(near.indexOf('price') < near.indexOf('log') && near.indexOf('page') < near.indexOf('log'), near.slice(0, 5).join());
+  assert.deepEqual(nearbyFiles(edges, new Map()), []);
+});
+
+test('imports through an alias and Kotlin packages are followed', () => {
+  const files = new Set(['web/src/lib/price.ts', 'web/src/pages/cart.tsx', 'app/src/main/java/com/acme/cart/Price.kt', 'app/src/main/java/com/acme/Main.kt']);
+  assert.deepEqual(importsOf('web/src/pages/cart.tsx', "import { p } from '@/lib/price';\nimport x from '@scope/pkg';", files), ['web/src/lib/price.ts']);
+  assert.deepEqual(importsOf('app/src/main/java/com/acme/Main.kt', 'package com.acme\n\nimport com.acme.cart.Price\nimport java.util.List\n', files), ['app/src/main/java/com/acme/cart/Price.kt']);
+});
+
+test('an index from the earlier version keeps its pieces and is searchable again without reading any repository', async () => {
+  const before = (indexDb().prepare('SELECT COUNT(*) AS n FROM chunks').get() as { n: number }).n;
+  indexDb().exec('DELETE FROM chunk_words; PRAGMA user_version = 0; CREATE TABLE chunks_fts (x);');
+  closeIndex();
+  assert.equal((indexDb().prepare('SELECT COUNT(*) AS n FROM chunks').get() as { n: number }).n, before);
+  assert.equal((await search({ projectId: 'shop', query: 'applyDiscount', budget: 2000 })).pieces[0]?.path, 'src/discount.ts');
+  assert.equal(indexDb().prepare(`SELECT 1 FROM sqlite_master WHERE name = 'chunks_fts'`).get(), undefined);
+});
+
+test('the map of a project opens its large folders and names every file once', () => {
+  const paths = [...Array.from({ length: 60 }, (_, i) => `src/main/java/com/acme/${i % 3 ? 'cart' : 'user'}/F${i}.kt`), 'README.md'];
+  const areas = areasOf(paths);
+  assert.equal(areas.size, paths.length);
+  assert.deepEqual([...new Set(areas.values())].sort(), ['(top level)', 'src/main/java/com/acme/cart', 'src/main/java/com/acme/user']);
+  // One folder holds nearly everything in many small ones: its largest are drawn, and the rest of it as one.
+  const wide = [...Array.from({ length: 400 }, (_, i) => `app/v2/m${i % 50}/F${i}.kt`), ...Array.from({ length: 60 }, (_, i) => `app/v2/big/F${i}.kt`), 'app/x/a.kt'];
+  const ids = [...areasOf(wide, 10).values()];
+  assert.equal(ids.length, wide.length);
+  assert.ok(new Set(ids).size <= 10 && new Set(ids).size > 4);
+  assert.ok(ids.includes('app/v2/big') && ids.includes('app/v2'));
 });
 
 test('files the plan names are boosted and shown even without a matching word', async () => {
@@ -229,6 +315,18 @@ test('search by meaning with a stand-in model: vectors are made in the backgroun
     const found = await search({ projectId: 'shop', query: 'percentages discounts', budget: 3000 });
     assert.equal(found.byMeaning, true);
     assert.ok(found.pieces.some((p) => p.path === 'README.md' || p.path === 'src/discount.ts'));
+    // A project of one file is found even beside one with hundreds of nearer pieces.
+    const crowd = Object.fromEntries(Array.from({ length: 450 }, (_, i) => [`src/c${i}.ts`, `export const invoice = () => {\n  return 'invoice number ${i}';\n};\n`]));
+    for (const [id, files] of Object.entries({ crowd, tiny: { 'one.ts': 'export const bill = () => {\n  return "an invoice for a guest";\n};\n' } })) {
+      saveProject({ id, name: id, localPath: scratchRepo(id, files), prodBranch: 'main', verified: true });
+      await indexProject(id);
+    }
+    await embedPending();
+    const tiny = await search({ projectId: 'tiny', query: 'invoice', budget: 2000, weights: { keyword: 0, history: 0, graph: 0 } });
+    assert.deepEqual(tiny.pieces.map((p) => p.path), ['one.ts']);
+    const all = await findFiles('invoice for a guest', null, 5);
+    assert.equal(all.files[0]!.projectId, 'tiny');
+    assert.equal(all.files.length, 5);
   } finally {
     setEmbedderForTests(null);
     process.env.FRYDAY_EMBED = 'off';

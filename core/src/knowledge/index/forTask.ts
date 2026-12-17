@@ -12,6 +12,7 @@ import type { WorkspaceRow } from '../../pipeline/workspaces.js';
 import { indexProject, indexState, indexTaskFiles } from './indexer.js';
 import { relevantCode } from './retrieve.js';
 import { tokensOf } from './chunk.js';
+import { contractNote } from '../digest.js';
 import { getDb, nowMs } from '../../db/db.js';
 
 export type PackRole = 'planner' | 'coder' | 'coder_round' | 'tester';
@@ -56,7 +57,10 @@ function recordPack(taskId: string, role: PackRole, tokens: number): void {
 export async function codePackFor(taskId: string, ws: WorkspaceRow, role: PackRole, query: string, boostPaths: string[] = []): Promise<string> {
   try {
     await syncTaskIndex(taskId, ws);
-    const pack = await within(relevantCode({ projectId: ws.repo_id, taskId, query, budget: PACK_BUDGET[role], boostPaths }), 25_000, '');
+    const found = await within(relevantCode({ projectId: ws.repo_id, taskId, query, budget: PACK_BUDGET[role], boostPaths }), 25_000, { text: '', files: [] });
+    // Who outside the project depends on the files this task is likely to change.
+    const contracts = contractNote(ws.repo_id, boostPaths.length ? boostPaths : found.files.slice(0, 12));
+    const pack = [found.text, contracts].filter(Boolean).join('\n\n');
     if (pack) recordPack(taskId, role, tokensOf(pack));
     return pack;
   } catch {

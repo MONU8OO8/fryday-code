@@ -6,6 +6,8 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { getRepo } from '../registry/registry.js';
+import { codeMap, indexHealth } from '../knowledge/codeMap.js';
+import { findFiles } from '../knowledge/index/retrieve.js';
 import { addEdge, addService, confirmEdge, deleteEdge, graphView, GraphEditError, projectPanel, refreshProject, renameNode } from '../knowledge/graph.js';
 
 export const graphRouter = Router();
@@ -14,7 +16,7 @@ const Edge = z.object({ from: z.string().min(1).max(400), to: z.string().min(1).
 
 function ownerOnly(res: Response): boolean {
   if (res.locals['authVia'] === 'cookie') return true;
-  res.status(403).json({ error: 'Change the service graph from the FryDay UI' });
+  res.status(403).json({ error: 'Use the FryDay UI for this' });
   return false;
 }
 
@@ -28,7 +30,24 @@ function edit(res: Response, fn: () => unknown): void {
 }
 
 graphRouter.get('/', (_req, res) => {
-  res.json(graphView());
+  const health = indexHealth();
+  const view = graphView();
+  res.json({ ...view, projects: view.projects.map((p) => ({ ...p, index: health.get(p.id) ?? null })) });
+});
+
+// Code from every project: the owner's to read, at the UI, like the graph's edits.
+graphRouter.get('/search', async (req, res) => {
+  if (!ownerOnly(res)) return;
+  const q = z.object({ q: z.string().trim().min(2).max(400), project: z.string().max(200).optional() }).safeParse(req.query);
+  if (!q.success) { res.status(400).json({ error: 'Say what to look for, in 2 to 400 characters' }); return; }
+  if (q.data.project && !getRepo(q.data.project)) { res.status(404).json({ error: 'Project not found' }); return; }
+  const found = await findFiles(q.data.q, q.data.project ?? null);
+  res.json({ ...found, files: found.files.map((f) => ({ ...f, pieces: f.pieces.map((p) => ({ ...p, text: p.text.slice(0, 1500) })) })) });
+});
+
+graphRouter.get('/projects/:id/code', (req, res) => {
+  if (!getRepo(req.params['id'])) { res.status(404).json({ error: 'Project not found' }); return; }
+  res.json(codeMap(req.params['id']));
 });
 
 graphRouter.get('/projects/:id', (req, res) => {

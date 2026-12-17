@@ -5,7 +5,7 @@ import { keys } from '../data/keys';
 import { ApiError, errorText } from '../data/apiError';
 import { actorLook, fmtTokens, look, parseTokens, AGENTS } from '../agents';
 import { NAV, isUnder } from '../shell/nav';
-import { layout } from '../features/graph/graphLayout';
+import { layout, treemap } from '../features/graph/graphLayout';
 
 describe('live sync', () => {
   it("a task's events make that task, the board and the activity stale, and nothing of another task", () => {
@@ -99,13 +99,26 @@ describe('graph layout', () => {
       { id: 'stripe', kind: 'external_service', label: 'stripe' },
     ];
     const { pos } = layout(nodes, [{ from: 'web', to: 'api' }, { from: 'api', to: 'stripe' }]);
-    expect(pos.get('web')!.y).toBeLessThan(pos.get('api')!.y);
-    expect(pos.get('api')!.y).toBeLessThan(pos.get('stripe')!.y);
+    expect(pos.get('web')!.x).toBeLessThan(pos.get('api')!.x);
+    expect(pos.get('api')!.x).toBeLessThan(pos.get('stripe')!.x);
   });
-  it('a wide layer wraps onto more rows', () => {
+  it('projects linked to nothing wait in rows underneath', () => {
     const nodes = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, kind: 'project', label: `s${i}` }));
-    const { pos } = layout(nodes, []);
-    expect(new Set([...pos.values()].map((p) => p.y)).size).toBe(2);
+    const { pos } = layout(nodes, [{ from: 's0', to: 's1' }]);
+    expect(new Set([...pos].filter(([id]) => id !== 's0' && id !== 's1').map(([, p]) => p.y)).size).toBe(2);
+    expect(pos.get('s5')!.y).toBeGreaterThan(pos.get('s1')!.y);
+  });
+  it('projects that call each other in a circle still read left to right, the busier way', () => {
+    const node = (id: string) => ({ id, kind: 'project', label: id });
+    const { pos } = layout([node('a'), node('b'), node('c')], [{ from: 'b', to: 'a', via: [1] }, { from: 'a', to: 'b', via: [1, 2, 3] }, { from: 'b', to: 'c', via: [1, 2] }, { from: 'c', to: 'a', via: [1] }]);
+    expect(pos.get('a')!.x).toBeLessThan(pos.get('b')!.x);
+    expect(pos.get('b')!.x).toBeLessThan(pos.get('c')!.x);
+  });
+  it('a treemap fills its space without overlap, sized by value', () => {
+    const boxes = treemap([5, 3, 1, 1], (n) => n, 200, 100);
+    expect(boxes.reduce((n, b) => n + b.w * b.h, 0)).toBeCloseTo(20000);
+    for (const b of boxes) { expect(b.w * b.h).toBeCloseTo(b.item * 2000); expect(b.x + b.w).toBeLessThanOrEqual(200.001); expect(b.y + b.h).toBeLessThanOrEqual(100.001); }
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(a.x + a.w <= b.x + 0.001 || b.x + b.w <= a.x + 0.001 || a.y + a.h <= b.y + 0.001 || b.y + b.h <= a.y + 0.001).toBe(true);
   });
   it('lines to nodes that are not drawn are dropped', () => {
     expect(layout([{ id: 'a', kind: 'project', label: 'a' }], [{ from: 'a', to: 'gone' }]).links).toEqual([]);

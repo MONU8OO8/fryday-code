@@ -62,8 +62,11 @@ export function uiSessionToken(coreSecret: string): string {
   return createHmac('sha256', coreSecret).update('fryday-ui-session-v1').digest('hex');
 }
 
+/** How long a browser stays signed in after its last visit. Without it the cookie ends with the browser. */
+const UI_SESSION_SECONDS = 30 * 24 * 60 * 60;
+
 export function uiSessionCookie(coreSecret: string, port: number): string {
-  return `${uiCookieName(port)}=${uiSessionToken(coreSecret)}; HttpOnly; SameSite=Strict; Path=/`;
+  return `${uiCookieName(port)}=${uiSessionToken(coreSecret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${UI_SESSION_SECONDS}`;
 }
 
 export function readCookie(cookieHeader: string | undefined, name: string): string | undefined {

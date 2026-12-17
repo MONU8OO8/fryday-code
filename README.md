@@ -276,8 +276,9 @@ npx fryday-code doctor    # or, in a clone: npm run doctor
 
 ## Using it
 
-FryDay Code prints a one-time link when it starts. Open it to sign your browser in. Later, or in
-another browser:
+FryDay Code opens your browser, signed in, when you start it in a terminal (`FRYDAY_OPEN=off` to only
+print the link). That browser stays signed in for 30 days after each visit. Starting it a second time
+opens the one already running. In another browser:
 
 ```bash
 npx fryday-code open      # or, in a clone: npm run open

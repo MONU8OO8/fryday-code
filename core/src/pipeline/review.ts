@@ -313,6 +313,8 @@ export interface ReviewBrief {
   ownerNotes?: string;
   /** Lessons approved by the owner for the Checker (learning/inject.ts), already a Markdown section. */
   lessons?: string;
+  /** Routes in the changed files that other projects call (digest.ts contractNote), already a Markdown section. */
+  contracts?: string;
   /** The last round the Checker judged: what it found, and the diff from that commit to this one. */
   lastReview?: { round: number; verdict: Verdict; patchSince: string } | null;
 }
@@ -380,6 +382,7 @@ export function writeReviewBrief(checkoutPath: string, brief: ReviewBrief): void
       ? '## What testers saw in earlier rounds\n\nThis is history, from earlier commits of this task: what a tester observed when the service was started and used, and sent back to the Coder. It is not about the commit you are reviewing. The checks above are the only results for this commit. Where it quotes an observed fact (a response, a value read from a database), the Coder was right to act on it even if the task text does not say it. Check that each point is dealt with in this change.\n\n' +
         brief.earlier.map((e) => `### Round ${e.round} (an earlier commit)\n\n${tail(demoteHeadings(e.feedback), EARLIER_CHARS)}`).join('\n\n')
       : '',
+    brief.contracts ?? '',
     brief.lessons ?? '',
     ...changeSections(brief),
   ].filter(Boolean).join('\n\n');

@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { LaunchCodes, uiSessionToken, uiCookieName } from '../src/api/auth';
 import { loadOrCreateSecret, findOnPath } from '../src/config';
+import { shouldOpenBrowser } from '../src/cli/open';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fryday-session-'));
 let server: ChildProcess;
@@ -113,6 +114,56 @@ test('the launch link signs a browser in exactly once', async () => {
 
   // The same link a second time is dead.
   assert.equal((await fetch(`${base}/api/session`, json({ code: codeOf(firstLink) }))).status, 401);
+});
+
+test('a browser stays signed in after it is closed, and each visit starts the time again', async () => {
+  const secret = fs.readFileSync(path.join(home, 'secret'), 'utf8').trim();
+  const res = await fetch(`${base}/api/session`, { headers: { Cookie: `${uiCookieName(port)}=${uiSessionToken(secret)}` } });
+  assert.match(res.headers.get('set-cookie') ?? '', /Max-Age=2592000/);
+  const stranger = await fetch(`${base}/api/session`);
+  assert.equal(stranger.headers.get('set-cookie'), null, 'a browser with no session is given nothing');
+});
+
+const startAgain = (extra: Record<string, string>) => new Promise<{ code: number | null; out: string }>((resolve) => {
+  const env: NodeJS.ProcessEnv = { ...process.env, FRYDAY_HOME: home, FRYDAY_PORT: String(port), ...extra };
+  for (const k of ['FRYDAY_CORE_SECRET', 'FRYDAY_DB', 'FRYDAY_RUNS', 'FRYDAY_WORKTREES', 'FRYDAY_SCRATCH']) delete env[k];
+  const p = spawn(process.execPath, ['--import', 'tsx', path.join(__dirname, '..', 'src', 'server.ts')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  p.stdout!.on('data', (c) => { out += c; });
+  p.stderr!.on('data', (c) => { out += c; });
+  const timer = setTimeout(() => p.kill('SIGKILL'), 30_000);
+  p.on('exit', (code) => { clearTimeout(timer); resolve({ code, out }); });
+});
+
+test('starting a second time opens the running core instead of starting another, whatever the port', async () => {
+  for (const p of [port, await freePort()]) {
+    const again = await startAgain({ FRYDAY_PORT: String(p) });
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, new RegExp(`Already running on ${base}`));
+    assert.doesNotMatch(again.out, /Listening/);
+    const link = again.out.match(/Open \(one-time link[^)]*\): (\S+)/)![1]!;
+    assert.equal((await fetch(`${base}/api/session`, json({ code: codeOf(link) }))).status, 200, 'its link signs in to the running core');
+  }
+  assert.equal((await fetch(`${base}/health`)).status, 200, 'the first core is untouched');
+});
+
+test('a port another program uses is said plainly, before any state is touched', async () => {
+  const otherHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fryday-busy-'));
+  const taken = net.createServer();
+  const busy = await new Promise<number>((r) => taken.listen(0, '127.0.0.1', () => r((taken.address() as net.AddressInfo).port)));
+  try {
+    const res = await startAgain({ FRYDAY_HOME: otherHome, FRYDAY_PORT: String(busy) });
+    assert.equal(res.code, 1);
+    assert.match(res.out, /is used by another program/);
+    assert.doesNotMatch(res.out, /Listening/);
+    assert.equal(fs.existsSync(path.join(otherHome, 'fryday.db')), false);
+  } finally { taken.close(); fs.rmSync(otherHome, { recursive: true, force: true }); }
+});
+
+test('the browser is opened for a person at a terminal, never for a script, a test or a watcher', () => {
+  assert.equal(shouldOpenBrowser({}, true), true);
+  assert.equal(shouldOpenBrowser({}, false), false);
+  for (const env of [{ FRYDAY_OPEN: 'off' }, { FRYDAY_DEMO: '1' }, { npm_lifecycle_event: 'dev' }, { CI: '1' }]) assert.equal(shouldOpenBrowser(env, true), false);
 });
 
 test('a new launch link needs the secret file; a session cookie is not enough to mint one', async () => {

@@ -211,6 +211,8 @@ const FIXTURES: Record<string, () => Json> = {
     links: [],
     keys: [],
   }),
+  // The demo holds no code to search.
+  '/graph/search': () => ({ files: [], byMeaning: false }),
   '/graph/projects/sample-shop': () => ({
     projectId: 'sample-shop', scan: { sha: '0000000000000000000000000000000000000000', scannedAt: now(), error: null, truncated: false },
     frameworks: [], exposes: [], calls: [], calledBy: [], keys: [],

@@ -66,7 +66,7 @@ import {
   writeReviewBrief, parseSelfCheck, calibrate, type Plan, type Verdict, type SelfCheck, type Calibration,
 } from './review.js';
 import { refreshWithin } from '../knowledge/graph.js';
-import { projectMap } from '../knowledge/digest.js';
+import { contractNote, projectMap } from '../knowledge/digest.js';
 import { codePackFor } from '../knowledge/index/forTask.js';
 import { rememberTask, similarTasks } from '../knowledge/index/memory.js';
 import { kickEmbedding } from '../knowledge/index/indexer.js';
@@ -939,6 +939,7 @@ export async function reviewRound(taskId: string, round: number): Promise<void> 
   writeReviewBrief(checkout, {
     taskId, title: task.title, description: task.description, round, plan: planOf(task), checks, flags,
     depsNote: deps.detail, patch: diffPatch(ws.worktree_path, ws.base_sha), ownerNotes: fromTheOwner(taskId),
+    contracts: contractNote(ws.repo_id, git(ws.worktree_path, ['diff', '--name-only', '--no-renames', `${ws.base_sha}..HEAD`]).split('\n')),
     // What testers observed on the running service is a fact the coder acted on; the reviewer of a
     // later round gets it too, so both judge from the same facts. Earlier check results are not
     // passed on: the checks above are run again on this commit and are the only ones that count.

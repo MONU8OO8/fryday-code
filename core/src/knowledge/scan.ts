@@ -11,6 +11,9 @@
 import { execFileSync, spawn } from 'child_process';
 import { git } from '../pipeline/worktrees.js';
 import { redactSecrets } from '../secretPatterns.js';
+import { apiPathsIn, type ApiPath } from './apiCalls.js';
+
+export const SCAN_VERSION = 2;
 
 export interface ScanFile { path: string; text: string }
 
@@ -34,6 +37,10 @@ export interface ScanFacts {
   /** Outside hosts written literally in a base URL or a fetch. */
   hosts: Array<{ host: string; files: string[] }>;
   routes: Route[];
+  /** Paths of other services' APIs the code holds, matched to who exposes them (apiCalls.ts). */
+  apiPaths?: ApiPath[];
+  /** Which version of this scan wrote the facts: an older one is read again. */
+  v?: number;
   composeServices: string[];
   /** Some files were left out to stay within the scan's limits. */
   truncated: boolean;
@@ -41,12 +48,16 @@ export interface ScanFacts {
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', '.next', '.nuxt', 'coverage', 'vendor', '.git', '.turbo', '.cache', 'tmp', '__snapshots__']);
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+/** Read only for the API paths they hold (a phone app calling its backend). */
+const CALLER = /\.(kt|java|swift|dart|py)$/;
 const COMPOSE = /(^|\/)(docker-)?compose(\.[\w-]+)?\.ya?ml$/;
 const ENV_EXAMPLE = /(^|\/)\.env(\.[\w-]+)*\.(example|sample|template|dist|defaults?)$/i;
 const MAX_FILES = 4000;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_TOTAL_BYTES = 24 * 1024 * 1024;
 const LIST_CAP = 200;
+const ROUTE_CAP = 2000;
+const API_PATH_CAP = 3000;
 
 /** A real env file: `.env`, `.env.local`, `.env.production`… Never opened. */
 export { SKIP_DIRS, MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES };
@@ -66,8 +77,9 @@ function rank(file: string): number | null {
   if (ENV_EXAMPLE.test(file) || COMPOSE.test(file)) return 0;
   if (/(^|\/)(config|configs)\//.test(file) && /\.(json|ya?ml|ts|js)$/.test(file)) return 1;
   if (/\.config\.(ts|js|mjs|cjs)$/.test(file)) return 1;
-  if (/\.(spec|test)\.[jt]sx?$/.test(file) || /(^|\/)(__tests__|test|tests|e2e)\//.test(file)) return null;
+  if (/\.(spec|test)\.[jt]sx?$|Tests?\.(kt|java|swift)$|(^|\/)test_\w+\.py$/.test(file) || /(^|\/)(__tests__|test|tests|e2e|androidTest)\//.test(file)) return null;
   if (SOURCE.test(file)) return /(^|\/)(main|server|app|index)\.[jt]s$/.test(file) ? 2 : 3;
+  if (CALLER.test(file)) return 4;
   return null;
 }
 
@@ -127,9 +139,24 @@ export function nestRoutes(file: string, text: string, globalPrefix = ''): Route
   return out;
 }
 
-export function expressRoutes(file: string, text: string): Route[] {
-  return [...text.matchAll(/\b(?:router|app|server|api|\w+Router)\s*\.\s*(get|post|put|patch|delete|all)\(\s*['"`](\/[^'"`]*)['"`]/g)]
+/** `api.get('/x')` declares a route in a server and calls one in a web app: `server` says which this is. */
+export function expressRoutes(file: string, text: string, server = true): Route[] {
+  return [...text.matchAll(server ? /\b(?:router|app|server|api|\w+Router)\s*\.\s*(get|post|put|patch|delete|all)\(\s*['"`](\/[^'"`]*)['"`]/g : /\b(?:router|app|\w+Router)\s*\.\s*(get|post|put|patch|delete|all)\(\s*['"`](\/[^'"`]*)['"`]/g)]
     .map((m) => ({ method: m[1] === 'all' ? 'ANY' : m[1]!.toUpperCase(), path: m[2]!, file }));
+}
+
+/** Routes declared as objects, `{ method: 'POST', url: '/loans' }`, the way Fastify takes them. */
+export function objectRoutes(file: string, text: string): Route[] {
+  return [...text.matchAll(/\bmethod\s*:\s*\[?\s*['"`](GET|POST|PUT|PATCH|DELETE)['"`][^\]{},]*\]?\s*,\s*(?:url|path)\s*:\s*['"`](\/[^'"`$\s]+)['"`]\s*,[\s\S]{0,12000}?\b(handler|method)\s*[:,(]/gi)]
+    .filter((m) => m[3] === 'handler')
+    .map((m) => ({ method: m[1]!.toUpperCase(), path: m[2]!, file }));
+}
+
+/** Routes of a FastAPI or Flask file, with its router's prefix. */
+export function pythonRoutes(file: string, text: string): Route[] {
+  const prefix = text.match(/(?:APIRouter|Blueprint)\([^)]*?\b(?:url_)?prefix\s*=\s*['"]([^'"]+)['"]/)?.[1];
+  return [...text.matchAll(/^\s*@\w*(?:router|app|api|bp|blueprint)\w*\.(get|post|put|patch|delete)\(\s*['"]([^'"]*)['"]/gim)]
+    .map((m) => ({ method: m[1]!.toUpperCase(), path: joinPath(prefix, m[2]), file }));
 }
 
 /** Next.js API routes, from where the file is (pages/api) or what it exports (app/…/route.ts). */
@@ -192,7 +219,11 @@ export function extractFacts(sha: string, allPaths: string[], files: ScanFile[],
   const compose = new Set<string>();
   const globalPrefix = files.map((f) => f.text.match(/setGlobalPrefix\(\s*['"`]([^'"`]+)['"`]/)?.[1]).find(Boolean) ?? '';
 
+  const apiPaths = new Map<string, Set<string>>();
+  const isServer = ['express', 'fastify', 'koa', 'hono', 'restify'].some((d) => deps.has(d)) || root === null;
   for (const f of files) {
+    if (SOURCE.test(f.path) || CALLER.test(f.path)) for (const p of apiPathsIn(f.text)) addUse(apiPaths, p, f.path);
+    if (/\.py$/.test(f.path)) routes.push(...pythonRoutes(f.path, f.text));
     if (ENV_EXAMPLE.test(f.path)) {
       for (const m of f.text.matchAll(/^\s*(?:export\s+)?([A-Z][A-Z0-9_]{1,})\s*=/gm)) envKeys.add(m[1]!);
       continue;
@@ -208,7 +239,7 @@ export function extractFacts(sha: string, allPaths: string[], files: ScanFile[],
       const h = hostOf(m[1]!);
       if (h) addUse(hosts, h, f.path);
     }
-    routes.push(...nestRoutes(f.path, f.text, globalPrefix), ...expressRoutes(f.path, f.text), ...nextRoutes(f.path, f.text));
+    routes.push(...nestRoutes(f.path, f.text, globalPrefix), ...expressRoutes(f.path, f.text, isServer), ...nextRoutes(f.path, f.text), ...objectRoutes(f.path, f.text));
   }
   for (const k of envKeys) if (OUTBOUND.test(k) && !outbound.has(k)) outbound.set(k, new Set());
 
@@ -236,8 +267,10 @@ export function extractFacts(sha: string, allPaths: string[], files: ScanFile[],
     envKeys: [...envKeys].sort().slice(0, LIST_CAP),
     outbound: [...outbound.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(0, LIST_CAP).map(([key, f]) => ({ key, files: [...f].slice(0, 5) })),
     hosts: [...hosts.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(0, 50).map(([host, f]) => ({ host, files: [...f].slice(0, 5) })),
-    routes: uniqueRoutes.slice(0, 400).map((r) => ({ method: r.method, path: cleanLabel(r.path, 160), file: r.file })),
+    routes: uniqueRoutes.slice(0, ROUTE_CAP).map((r) => ({ method: r.method, path: cleanLabel(r.path, 160), file: r.file })),
     composeServices: [...compose].map((s) => cleanLabel(s, 60)).slice(0, 40),
+    apiPaths: [...apiPaths.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(0, API_PATH_CAP).map(([p, f]) => ({ path: cleanLabel(p, 180), files: [...f].slice(0, 5) })),
+    v: SCAN_VERSION,
     truncated,
   };
 }

@@ -214,10 +214,43 @@ const IMPORT_RES = [
   /\brequire\(\s*['"`](\.{1,2}\/[^'"`]+)['"`]\s*\)/g,
   /\bexport\s+[^'"`;]*?\sfrom\s+['"`](\.{1,2}\/[^'"`]+)['"`]/g,
   /^\s*from\s+(\.+[\w.]*)\s+import\b/gm,
+  // Through an alias for the source folder: "@/lib/price", "~/lib/price", "src/lib/price".
+  /\b(?:from\s+|import\s+|require\(\s*|import\(\s*)['"`]((?:@\/|~\/|src\/)[^'"`]+)['"`]/g,
+  // Kotlin and Java name the class, and its package is its folder.
+  /^\s*import\s+(?:static\s+)?([a-z]\w*(?:\.\w+){2,})\s*;?\s*$/gm,
 ];
 const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '/index.ts', '/index.tsx', '/index.js', '.py', '/__init__.py'];
 
+const JVM = /^[a-z]\w*(\.\w+){2,}$/;
+const jvmFiles = new WeakMap<Set<string>, Map<string, string>>();
+
+/** "com.acme.cart.Price" → the project's own file for it, wherever its source root is. */
+function resolveJvm(spec: string, files: Set<string>): string | null {
+  let byClass = jvmFiles.get(files);
+  if (!byClass) {
+    byClass = new Map();
+    for (const f of files) { const m = f.match(/(?:^|\/)(?:java|kotlin)\/(.+)\.(?:kt|java)$/); if (m) byClass.set(m[1]!, f); }
+    jvmFiles.set(files, byClass);
+  }
+  const p = spec.replace(/\./g, '/');
+  return byClass.get(p) ?? byClass.get(p.split('/').slice(0, -1).join('/')) ?? null; // a class, or a member of one
+}
+
+/** "@/lib/price": the alias stands for a source folder of the package the file is in. */
+function resolveAlias(from: string, spec: string, files: Set<string>): string | null {
+  const rest = spec.replace(/^(@|~)\//, '').replace(/\.js$/, '');
+  const dirs = from.split('/').slice(0, -1);
+  for (let i = dirs.length; i >= 0; i--) {
+    const root = dirs.slice(0, i).join('/');
+    const prefixes = spec.startsWith('src/') ? [root] : [root, root ? `${root}/src` : 'src'];
+    for (const pre of prefixes) for (const ext of EXTS) { const f = `${pre ? `${pre}/` : ''}${rest}${ext}`; if (files.has(f)) return f; }
+  }
+  return null;
+}
+
 function resolve(from: string, spec: string, files: Set<string>): string | null {
+  if (JVM.test(spec)) return resolveJvm(spec, files);
+  if (/^(@\/|~\/|src\/)/.test(spec)) return resolveAlias(from, spec, files);
   const dir = from.split('/').slice(0, -1);
   let rel = spec;
   if (/^\.+[\w.]*$/.test(spec) && !spec.includes('/')) {
@@ -237,20 +270,20 @@ function resolve(from: string, spec: string, files: Set<string>): string | null 
   return null;
 }
 
-/** The relative import specifiers in a file ("./price", "..utils"), unresolved. */
+/** The import specifiers in a file that can point inside the project ("./price", "@/lib/price", "..utils"), unresolved. */
 export function importSpecs(text: string): string[] {
   const out = new Set<string>();
   for (const re of IMPORT_RES) for (const m of text.matchAll(re)) out.add(m[1]!);
   return [...out].slice(0, 200);
 }
 
-/** The project file a relative import in `from` points at, or null. */
+/** The project file an import in `from` points at, or null. */
 export function resolveImport(from: string, spec: string, files: Set<string>): string | null {
   const target = resolve(from, spec, files);
   return target && target !== from ? target : null;
 }
 
-/** The project files a file imports with a relative path. */
+/** The project files a file imports. */
 export function importsOf(path: string, text: string, files: Set<string>): string[] {
   return [...new Set(importSpecs(text).map((s) => resolveImport(path, s, files)).filter((t): t is string => t !== null))];
 }

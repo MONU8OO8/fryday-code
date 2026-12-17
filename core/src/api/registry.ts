@@ -14,6 +14,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/db.js';
 import { forgetProject, refreshProject } from '../knowledge/graph.js';
+import { forgetIndex } from '../knowledge/index/indexer.js';
 import { listRepos, getRepo, overrideRepo, setVerified, saveProject, removeProject, setAllowedProviders, ProjectError } from '../registry/registry.js';
 import { LOOP_PROVIDERS } from '../settings.js';
 import { fail, invalid, ownerAtUi } from './respond.js';
@@ -132,5 +133,6 @@ registryRouter.delete('/:id', (req, res) => {
   if (busy.n > 0) { res.status(409).json({ error: 'This project still has task workspaces; discard them first' }); return; }
   if (!removeProject(id)) { res.status(404).json({ error: 'Project not found' }); return; }
   forgetProject(id);
+  forgetIndex(id);
   res.json({ ok: true });
 });

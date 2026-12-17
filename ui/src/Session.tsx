@@ -89,9 +89,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
       <div className="w-full max-w-md">
         <div className="flex justify-center mb-6"><Logo size={36} /></div>
         <form onSubmit={submit} className={cardClass('lg')}>
-          <h1 className="mb-5 text-base font-semibold">Hi there. Paste your launch link to get started.</h1>
+          <h1 className="text-base font-semibold">Sign in to FryDay Code on this computer</h1>
+          <p className="mb-5 mt-1.5 text-sm text-muted">
+            In your FryDay Code folder, run <code className="text-fg">npm run open</code>. It opens this page already signed in, and this browser stays signed in for 30 days.
+          </p>
           <Field
-            label="Launch link or code"
+            label="Or paste a launch link"
             autoFocus
             autoComplete="off"
             spellCheck={false}
@@ -99,7 +102,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
             onChange={(e) => { setCode(e.target.value); setError(''); }}
             placeholder="Launch link or code"
             className="font-mono"
-            hint={<>For a new link, run <code className="text-fg">npx fryday-code open</code>, or <code className="text-fg">npm run open</code> in your FryDay Code folder.</>}
+            hint="Why a link: FryDay can change your code, and other programs on this computer can reach this page too. The link proves it is you."
             error={error || undefined}
           />
           <Button type="submit" size="lg" block className="mt-5" disabled={!code.trim() || busy}

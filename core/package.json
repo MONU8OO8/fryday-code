@@ -46,6 +46,7 @@
     "redteam": "tsx scripts/redteam.ts",
     "redteam:loop": "tsx scripts/redteam.ts --engine loop",
     "e2e": "tsx scripts/e2e-loop.ts",
+    "search-bench": "tsx scripts/search-bench.ts",
     "token-bench": "tsx scripts/token-bench.ts",
     "fresh": "tsx scripts/fresh-install.ts",
     "intake": "tsx scripts/intake-check.ts",

@@ -21,6 +21,8 @@ import { chunkFile, importSpecs, indexable, resolveImport } from './chunk.js';
 import { hasVectors, indexDb } from './store.js';
 import { embedPassages, embeddingsWanted } from './embed.js';
 import { embedMemory } from './memory.js';
+import { forgetHistory, historyIsCurrent, indexHistory } from './history.js';
+import { wordsOf } from './words.js';
 
 export interface IndexState { projectId: string; sha: string | null; files: number; chunks: number; error: string | null; indexedAt: number }
 
@@ -53,32 +55,34 @@ function storeBlob(blob: string, filePath: string, text: string): number {
   if (db.prepare('SELECT 1 FROM blobs WHERE blob_sha = ?').get(blob)) return 0;
   const chunks = chunkFile(filePath, text);
   const insertChunk = db.prepare('INSERT INTO chunks (blob_sha, start_line, end_line, kind, symbol, text, tokens) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const insertFts = db.prepare('INSERT INTO chunks_fts (rowid, symbol, text, path) VALUES (?, ?, ?, ?)');
+  const insertFts = db.prepare('INSERT INTO chunk_words (rowid, symbol, path, body) VALUES (?, ?, ?, ?)');
   const insertSpec = db.prepare('INSERT OR IGNORE INTO blob_imports (blob_sha, spec) VALUES (?, ?)');
   db.prepare('INSERT INTO blobs (blob_sha, indexed_at, embedded) VALUES (?, ?, 0)').run(blob, nowMs());
   for (const c of chunks) {
     const safe = redactSecrets(c.text);
     const id = Number(insertChunk.run(blob, c.startLine, c.endLine, c.kind, c.symbol, safe, c.tokens).lastInsertRowid);
-    insertFts.run(id, c.symbol ?? '', safe, filePath);
+    insertFts.run(id, wordsOf(c.symbol ?? ''), wordsOf(filePath), wordsOf(safe));
   }
   for (const spec of importSpecs(text)) insertSpec.run(blob, spec);
   return chunks.length;
 }
 
-/** Resolve each file's relative imports against the files the project (or task) has. */
+/** Resolve each file's imports against the files the project (or task) has. */
 function rebuildImports(projectId: string): void {
   const db = indexDb();
   const files = db.prepare('SELECT path, blob_sha FROM files WHERE project_id = ?').all(projectId) as Array<{ path: string; blob_sha: string }>;
   const set = new Set(files.map((f) => f.path));
   const specs = db.prepare('SELECT spec FROM blob_imports WHERE blob_sha = ?');
   const insert = db.prepare('INSERT OR IGNORE INTO imports (project_id, from_path, to_path) VALUES (?, ?, ?)');
-  db.prepare('DELETE FROM imports WHERE project_id = ?').run(projectId);
-  for (const f of files) {
-    for (const { spec } of specs.all(f.blob_sha) as Array<{ spec: string }>) {
-      const to = resolveImport(f.path, spec, set);
-      if (to) insert.run(projectId, f.path, to);
+  db.transaction(() => {
+    db.prepare('DELETE FROM imports WHERE project_id = ?').run(projectId);
+    for (const f of files) {
+      for (const { spec } of specs.all(f.blob_sha) as Array<{ spec: string }>) {
+        const to = resolveImport(f.path, spec, set);
+        if (to) insert.run(projectId, f.path, to);
+      }
     }
-  }
+  })();
 }
 
 /** Blobs no project and no task points at any more. */
@@ -92,7 +96,7 @@ function collectGarbage(): void {
   if (dead.length === 0) return;
   const vectors = hasVectors();
   const chunkIds = db.prepare('SELECT id FROM chunks WHERE blob_sha = ?');
-  const delFts = db.prepare('DELETE FROM chunks_fts WHERE rowid = ?');
+  const delFts = db.prepare('DELETE FROM chunk_words WHERE rowid = ?');
   const delVec = vectors ? db.prepare('DELETE FROM chunk_vec WHERE rowid = ?') : null;
   db.transaction(() => {
     for (const { blob_sha } of dead) {
@@ -104,11 +108,27 @@ function collectGarbage(): void {
 
 const running = new Map<string, Promise<IndexState | null>>();
 
+/**
+ * One project is indexed at a time. A project's blobs are stored in batches before its files are
+ * listed, and until then they look unused: another project finishing meanwhile would collect them.
+ */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = turn.then(work, work);
+  turn = mine.catch(() => undefined);
+  return mine;
+}
+
+/** Files the index lists but holds no content for: an index that says it is current and is not. */
+function hasMissingBlobs(projectId: string): boolean {
+  return indexDb().prepare(`SELECT 1 FROM files f WHERE f.project_id = ? AND NOT EXISTS (SELECT 1 FROM blobs b WHERE b.blob_sha = f.blob_sha) LIMIT 1`).get(projectId) !== undefined;
+}
+
 /** Index a project's production commit; nothing to do when it is the commit already indexed. */
 export function indexProject(projectId: string, opts: { force?: boolean } = {}): Promise<IndexState | null> {
   const going = running.get(projectId);
   if (going) return going;
-  const job = (async () => {
+  const job = inTurn(async () => {
     const project = getRepo(projectId);
     if (!project) return null;
     const db = indexDb();
@@ -125,7 +145,13 @@ export function indexProject(projectId: string, opts: { force?: boolean } = {}):
       return record(null, 0, 0, message(err).slice(0, 300));
     }
     const last = indexState(projectId);
-    if (!opts.force && last?.sha === sha && !last.error) return last;
+    if (!opts.force && last?.sha === sha && !last.error && !hasMissingBlobs(projectId)) {
+      if (!historyIsCurrent(projectId, sha)) { // an index from before history was kept
+        rebuildImports(projectId);
+        await indexHistory(projectId, project.localPath, sha);
+      }
+      return last;
+    }
     try {
       const tree = listTree(project.localPath, sha)
         .filter((t) => !skipped(t.path) && !isRealEnvFile(t.path) && indexable(t.path, t.size));
@@ -146,6 +172,7 @@ export function indexProject(projectId: string, opts: { force?: boolean } = {}):
         for (const t of picked) insert.run(projectId, t.path, t.blob);
       })();
       rebuildImports(projectId);
+      await indexHistory(projectId, project.localPath, sha);
       collectGarbage();
       const chunks = (db.prepare('SELECT COUNT(*) AS n FROM chunks c JOIN files f ON f.blob_sha = c.blob_sha WHERE f.project_id = ?').get(projectId) as { n: number }).n;
       const state = record(sha, picked.length, chunks, null);
@@ -154,7 +181,7 @@ export function indexProject(projectId: string, opts: { force?: boolean } = {}):
     } catch (err) {
       return record(sha, 0, 0, `The index could not read ${project.prodBranch}: ${message(err).slice(0, 300)}`);
     }
-  })().finally(() => running.delete(projectId));
+  }).finally(() => running.delete(projectId));
   running.set(projectId, job);
   return job;
 }
@@ -246,4 +273,14 @@ async function embedLoop(maxBlobs = Number.POSITIVE_INFINITY): Promise<number> {
     }
   }
   return done;
+}
+
+/** A project was removed: its files and history leave the index, and code only it had goes with them. */
+export function forgetIndex(projectId: string): void {
+  const db = indexDb();
+  db.transaction(() => {
+    for (const t of ['files', 'task_files', 'imports', 'index_state']) db.prepare(`DELETE FROM ${t} WHERE project_id = ?`).run(projectId);
+    forgetHistory(projectId);
+  })();
+  if (running.size === 0) collectGarbage(); // else the project being indexed collects when it is done
 }

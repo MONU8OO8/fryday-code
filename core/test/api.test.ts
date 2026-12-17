@@ -28,6 +28,8 @@ import { usageRouter } from '../src/api/usage';
 import { sseEmit, sseHandler, missedSince } from '../src/api/events';
 import { activityRouter } from '../src/api/activity';
 import { runnersRouter } from '../src/api/runners';
+import { graphRouter } from '../src/api/graph';
+import { saveProject as addProject } from '../src/registry/registry';
 import { addMessage } from '../src/pipeline/thread';
 
 let server: http.Server;
@@ -46,6 +48,7 @@ before(async () => {
   app.use('/api/usage', usageRouter);
   app.use('/api/activity', activityRouter);
   app.use('/api/runners', runnersRouter);
+  app.use('/api/graph', graphRouter);
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
@@ -280,4 +283,19 @@ test('provider keys: only the owner at the UI sets one, none is ever returned, a
   assert.equal((await call('DELETE', '/runners/providers/openai/key')).status, 200);
   assert.match(JSON.stringify((await call('GET', '/runners')).body), /"id":"openai"[^}]*"keySet":false/);
   assert.equal((await call('POST', '/runners/providers/openai/check')).status, 409, 'no key: nothing to check');
+});
+
+test('code across projects is the owner\'s to search, at the UI; a token is refused; the question is checked', async () => {
+  addProject({ id: 'searched', name: 'Searched', localPath: '/repos/searched', prodBranch: 'main' });
+  const asToken = await fetch(`${base}/graph/search?q=discount`, { headers: { 'x-test-via': 'token' } });
+  assert.equal(asToken.status, 403);
+  assert.equal((await call('GET', '/graph/search?q=x')).status, 400);
+  assert.equal((await call('GET', '/graph/search?q=discount&project=nope')).status, 404);
+  const found = await call('GET', '/graph/search?q=discount');
+  assert.equal(found.status, 200);
+  assert.deepEqual(found.body['files'], []);
+  assert.equal((await call('GET', '/graph/projects/nope/code')).status, 404);
+  assert.deepEqual((await call('GET', '/graph/projects/searched/code')).body, { projectId: 'searched', files: 0, areas: [], links: [] });
+  const graph = await call('GET', '/graph');
+  assert.equal((graph.body['projects'] as Array<{ id: string; index: unknown }>).find((p) => p.id === 'searched')!.index, null);
 });
